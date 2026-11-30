@@ -374,10 +374,13 @@
         state.config.local_muted?.[d.id],
       ]),
     });
+    const box = el('localOutputsList');
+    if (document.activeElement && box.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') {
+      return;
+    }
     if (key === lastLocalKey) return;
     lastLocalKey = key;
 
-    const box = el('localOutputsList');
     if (!physicalRenders.length) {
       box.innerHTML = '<div class="hint" style="padding:10px 0">未检测到物理音频输出设备</div>';
       return;
@@ -417,6 +420,7 @@
     });
     box.querySelectorAll('.role-select').forEach(sel => {
       sel.addEventListener('change', async () => {
+        sel.blur();
         await postJson('/api/spatial/role', { device_id: sel.dataset.roleId, role: sel.value });
       });
     });
@@ -437,6 +441,23 @@
     const calCache = state.config?.calibration_cache || {};
     const spMode = state.spatial?.mode || 'whole_home';
     const spRoles = state.spatial?.roles || {};
+    const box = el('phonesList');
+
+    // Update live telemetry text in place so 500ms error updates NEVER rebuild DOM or close open <select> menus!
+    const updateTrackLinesInPlace = () => {
+      for (const p of phones) {
+        const node = box.querySelector(`.row-track[data-track-id="${CSS.escape(p.client_id)}"]`);
+        if (!node) continue;
+        const sd = syncMap[p.client_id];
+        const trackText = sd
+          ? `${sd.health} · 误差 ${sd.live_error_ms >= 0 ? '+' : ''}${sd.live_error_ms.toFixed(1)}ms`
+          : (p.playing ? '收听中' : '未点开始收听');
+        const trackCls = sd?.recalibrate_recommended ? 'warn' : (p.playing ? 'live' : '');
+        node.textContent = trackText;
+        node.className = `row-track ${trackCls}`;
+      }
+    };
+
     const key = JSON.stringify({
       spMode,
       list: phones.map(p => [
@@ -444,13 +465,19 @@
         spRoles[p.client_id] || 'FULL',
         syncMap[p.client_id]?.calibrated ?? Boolean(calCache[p.client_id]),
         syncMap[p.client_id]?.anchor_offset_ms ?? calCache[p.client_id]?.anchor_offset_ms,
-        syncMap[p.client_id]?.health, syncMap[p.client_id]?.live_error_ms,
       ]),
     });
-    if (key === lastPhonesKey) return;
+
+    if (key === lastPhonesKey) {
+      updateTrackLinesInPlace();
+      return;
+    }
+    if (document.activeElement && box.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') {
+      updateTrackLinesInPlace();
+      return;
+    }
     lastPhonesKey = key;
 
-    const box = el('phonesList');
     if (!phones.length) {
       box.innerHTML = '<div class="hint" style="padding:10px 0">暂无手机接入 · 请用手机浏览器扫描右侧二维码</div>';
       return;
@@ -475,7 +502,7 @@
             <div>
               <div class="row-title">${escapeHtml(p.name)}</div>
               <div class="row-sub">${escapeHtml(p.ip)} · ${p.has_worklet ? 'WORKLET' : 'HTTP'} · ${p.muted ? 'MUTE' : volPct + '%'}</div>
-              <div class="row-track ${trackCls}">${escapeHtml(trackText)}</div>
+              <div class="row-track ${trackCls}" data-track-id="${escapeHtml(p.client_id)}">${escapeHtml(trackText)}</div>
             </div>
           </div>
           <div class="row-right">
@@ -489,6 +516,7 @@
 
     box.querySelectorAll('.role-select').forEach(sel => {
       sel.addEventListener('change', async () => {
+        sel.blur();
         await postJson('/api/spatial/role', { device_id: sel.dataset.roleId, role: sel.value });
       });
     });
