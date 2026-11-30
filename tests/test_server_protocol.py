@@ -1,0 +1,264 @@
+"""Integration tests for FastAPI routes, TLS certificate generation, and WebSocket signaling protocol."""
+
+from pathlib import Path
+
+import pytest
+from cryptography import x509
+from fastapi.testclient import TestClient
+
+from syncwave.config import SyncWaveConfig
+from syncwave.engine import SyncWaveEngine
+from syncwave.network.server import create_app
+from syncwave.network.tls import ensure_lan_certificates
+
+
+def test_tls_certificate_generation_contains_lan_san(tmp_path: Path):
+    ca_crt, srv_crt, srv_key = ensure_lan_certificates(
+        lan_ips=["192.168.1.88"],
+        mdns_hostname="syncwave-test",
+        cert_dir=tmp_path,
+    )
+    assert ca_crt.exists() and srv_crt.exists() and srv_key.exists()
+
+    cert = x509.load_pem_x509_certificate(srv_crt.read_bytes())
+    san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    dns_names = san.get_values_for_type(x509.DNSName)
+    ip_addrs = [str(ip) for ip in san.get_values_for_type(x509.IPAddress)]
+    assert "syncwave-test.local" in dns_names
+    assert "192.168.1.88" in ip_addrs
+    assert "127.0.0.1" in ip_addrs
+
+
+def test_http_routes_and_websocket_phone_protocol(tmp_path: Path):
+    cfg = SyncWaveConfig(join_token="a" * 64)
+    engine = SyncWaveEngine(config=cfg)
+    engine.ca_cert_path, engine.server_cert_path, engine.server_key_path = ensure_lan_certificates(
+        ["127.0.0.1"], cert_dir=tmp_path
+    )
+    app = create_app(engine, allow_dashboard_remote=True)
+
+    with TestClient(app) as client:
+        # 1. Static client & dashboard HTML + CA cert download
+        assert client.get("/").status_code == 200
+        assert client.get("/dashboard").status_code == 200
+        assert client.get("/ca.crt").status_code == 200
+        assert client.get("/client/audio-worklet.js").status_code == 200
+        assert client.get("/api/state").status_code == 200
+
+        # 2. Invalid token rejected with 1008
+        with pytest.raises(Exception):
+            with client.websocket_connect("/ws/client") as ws_bad:
+                ws_bad.send_json({"type": "hello", "token": "wrong"})
+                ws_bad.receive_json()
+
+        # 3. Valid phone join -> welcome -> ping/pong -> telemetry
+        with client.websocket_connect("/ws/client") as ws:
+            ws.send_json(
+                {
+                    "type": "hello",
+                    "token": cfg.join_token,
+                    "clientId": "phone_test_01",
+                    "name": "Test Phone",
+                    "micCapable": True,
+                    "hasWorklet": True,
+                    "secureContext": True,
+                }
+            )
+            # Drain initial sync-params / volume / welcome messages
+            msgs = []
+            for _ in range(3):
+                msgs.append(ws.receive_json())
+            welcome = next((m for m in msgs if m.get("type") == "welcome"), None)
+            assert welcome is not None
+            assert welcome["clientId"] == "phone_test_01"
+
+            ws.send_json({"type": "ping", "t0": 100.0})
+            pong = ws.receive_json()
+            assert pong["type"] == "pong"
+            assert pong["t0"] == 100.0
+            assert pong["t2"] >= pong["t1"]
+
+            # Test remote phone volume & mute control from dashboard API
+            rv = client.post("/api/phone-volume", json={"device_id": "phone_test_01", "volume": 0.65, "muted": True})
+            assert rv.status_code == 200
+            vol_msg = ws.receive_json()
+            assert vol_msg == {"type": "volume", "volume": 0.65, "muted": True}
+
+            # Test device rename API
+            rr = client.post("/api/device/rename", json={"device_id": "phone_test_01", "name": "客厅 iPhone 17"})
+            assert rr.status_code == 200
+            assert rr.json()["name"] == "客厅 iPhone 17"
+
+            ws.send_json(
+                {
+                    "type": "telemetry",
+                    "liveErrorMs": 1.2,
+                    "ratePpm": 15.0,
+                    "bufferHeadroomMs": 120.0,
+                    "clockRttMs": 5.5,
+                    "clockJitterMs": 1.8,
+                    "clockDriftPpm": 12.0,
+                    "underrunCount": 0,
+                    "resyncCount": 0,
+                    "audioState": "running",
+                }
+            )
+            st = client.get("/api/state").json()
+            assert len(st["phones"]) == 1
+            assert st["phones"][0]["client_id"] == "phone_test_01"
+            assert st["phones"][0]["name"] == "客厅 iPhone 17"
+            assert st["phones"][0]["volume"] == 0.65
+            assert st["phones"][0]["muted"] is True
+            assert st["phones"][0]["audio_state"] == "running"
+
+            # Test phone global master volume control -> echoed to all phones & persisted in config
+            ws.send_json({"type": "set-master-volume", "volume": 0.72, "muted": False})
+            mv_msg = ws.receive_json()
+            assert mv_msg == {"type": "master-volume", "volume": 0.72, "muted": False}
+            assert abs(engine.config.master_volume - 0.72) < 1e-6
+            assert engine.config.master_muted is False
+
+            # Test dashboard REST global master volume -> pushes to connected phone too
+            rmv = client.post("/api/master-volume", json={"volume": 0.85, "muted": True})
+            assert rmv.status_code == 200
+            mv_msg2 = ws.receive_json()
+            assert mv_msg2 == {"type": "master-volume", "volume": 0.85, "muted": True}
+
+
+def test_single_device_client_log_endpoints(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import json
+    from syncwave import logging_utils
+
+    monkeypatch.setattr(logging_utils, "get_app_data_dir", lambda: tmp_path)
+    tel_path = logging_utils.get_telemetry_log_path()
+    tel_path.write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "ts": 1700000001.25,
+                        "common_target_ms": 200.0,
+                        "devices": [
+                            {"id": "phone_aaa", "err_ms": 1.25, "rate_ppm": -10.0, "headroom_ms": 180, "rtt_ms": 4.0, "jitter_ms": 0.5, "drift_ppm": 8.0, "underruns": 0, "resyncs": 0, "health": "synced"},
+                            {"id": "phone_bbb", "err_ms": 24.5, "rate_ppm": 120.0, "headroom_ms": 60, "rtt_ms": 18.0, "jitter_ms": 5.0, "drift_ppm": -30.0, "underruns": 2, "resyncs": 1, "health": "drifting"},
+                        ],
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    cfg = SyncWaveConfig(join_token="b" * 64)
+    engine = SyncWaveEngine(config=cfg)
+    app = create_app(engine, allow_dashboard_remote=True)
+
+    with TestClient(app) as client:
+        # Bad token rejected
+        assert client.get("/api/client/device-telemetry", params={"token": "bad", "client_id": "phone_aaa"}).status_code == 403
+        assert client.post("/api/client/upload-log", json={"token": "bad", "client_id": "phone_aaa", "content": "hi"}).status_code == 403
+
+        # Filtered strictly to phone_aaa (must not leak phone_bbb's +24.50ms error)
+        r = client.get("/api/client/device-telemetry", params={"token": cfg.join_token, "client_id": "phone_aaa"})
+        assert r.status_code == 200
+        lines = r.json()["lines"]
+        assert len(lines) == 1
+        assert "err=+1.25ms" in lines[0]
+        assert "24.50" not in lines[0]
+
+        # Upload single-device log to PC logs directory
+        up = client.post(
+            "/api/client/upload-log",
+            json={
+                "token": cfg.join_token,
+                "client_id": "phone_aaa",
+                "device_name": "iPhone 16 Pro",
+                "content": "SYNCWAVE SINGLE-DEVICE DIAGNOSTIC LOG\nerr=+1.25ms\n",
+            },
+        )
+        assert up.status_code == 200
+        data = up.json()
+        assert data["ok"] is True
+        saved_file = logging_utils.get_logs_dir() / data["filename"]
+        assert saved_file.exists()
+        assert "err=+1.25ms" in saved_file.read_text(encoding="utf-8")
+
+
+def test_session_log_overwrite_and_save_as_formats(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import json
+    import logging
+    import zipfile
+    from syncwave import logging_utils
+
+    monkeypatch.setattr(logging_utils, "get_app_data_dir", lambda: tmp_path)
+    app_log = logging_utils.get_app_log_path()
+    tel_log = logging_utils.get_telemetry_log_path()
+    app_log.write_text("OLD_SESSION_ENTRY\n", encoding="utf-8")
+    tel_log.write_text('{"old": true}\n', encoding="utf-8")
+
+    # Reset and initialize with overwrite=True -> old session content must be replaced
+    logging_utils._INITIALIZED = False
+    try:
+        logging_utils.setup_logging(logging.INFO, overwrite=True)
+        logging.getLogger("syncwave.test_overwrite").info("NEW_SESSION_ENTRY")
+        logging_utils.write_telemetry_record({"new_session": True})
+        logging_utils.flush_logging()
+
+        app_text = app_log.read_text(encoding="utf-8")
+        tel_text = tel_log.read_text(encoding="utf-8")
+        assert "OLD_SESSION_ENTRY" not in app_text
+        assert "NEW_SESSION_ENTRY" in app_text
+        assert '"old": true' not in tel_text
+        assert '"new_session": true' in tel_text
+
+        cfg = SyncWaveConfig(join_token="c" * 64)
+        engine = SyncWaveEngine(config=cfg)
+        app = create_app(engine, allow_dashboard_remote=True)
+
+        with TestClient(app) as client:
+            # 1. Browser mode fallback (no save_dialog_callback)
+            r_fb = client.post("/api/logs/save-as")
+            assert r_fb.status_code == 200
+            assert r_fb.json()["use_browser_download"] is True
+
+            r_dl = client.get("/api/logs/download")
+            assert r_dl.status_code == 200
+            assert "attachment;" in r_dl.headers["content-disposition"]
+            assert "NEW_SESSION_ENTRY" in r_dl.text
+
+            # 2. Desktop Save-As cancelled
+            engine.save_dialog_callback = lambda _name: None
+            r_cancel = client.post("/api/logs/save-as")
+            assert r_cancel.status_code == 200
+            assert r_cancel.json()["cancelled"] is True
+
+            # 3. Desktop Save-As (.log, .zip, .json)
+            out_log = tmp_path / "export" / "saved.log"
+            engine.save_dialog_callback = lambda _name: str(out_log)
+            r_log = client.post("/api/logs/save-as")
+            assert r_log.status_code == 200 and r_log.json()["ok"] is True
+            assert "NEW_SESSION_ENTRY" in out_log.read_text(encoding="utf-8")
+
+            out_zip = tmp_path / "export" / "saved.zip"
+            engine.save_dialog_callback = lambda _name: str(out_zip)
+            r_zip = client.post("/api/logs/save-as")
+            assert r_zip.status_code == 200 and r_zip.json()["ok"] is True
+            with zipfile.ZipFile(out_zip, "r") as zf:
+                names = set(zf.namelist())
+                assert {"syncwave.log", "sync-telemetry.jsonl", "diagnostics.json"} <= names
+
+            out_json = tmp_path / "export" / "saved.json"
+            engine.save_dialog_callback = lambda _name: str(out_json)
+            r_json = client.post("/api/logs/save-as")
+            assert r_json.status_code == 200 and r_json.json()["ok"] is True
+            parsed = json.loads(out_json.read_text(encoding="utf-8"))
+            assert any("NEW_SESSION_ENTRY" in line for line in parsed["app_log"])
+    finally:
+        for logger_name in ("", "syncwave.telemetry"):
+            lg = logging.getLogger(logger_name)
+            for h in list(lg.handlers):
+                if getattr(h, "baseFilename", "").startswith(str(tmp_path)):
+                    h.close()
+                    lg.removeHandler(h)
+        logging_utils._INITIALIZED = False
