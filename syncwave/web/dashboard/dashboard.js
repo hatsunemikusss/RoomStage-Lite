@@ -145,18 +145,23 @@
       '<circle cx="170" cy="128" r="3.5" fill="#111111"/>',
       '<text x="170" y="156" text-anchor="middle" font-size="9" font-family="monospace" fill="#787872">LISTENER · 听音位</text>',
     ];
+    const testingStage = sp.testing_stage || null;
     for (const s of slots) {
       const names = slotDevices[s.id];
       const active = names.length > 0;
       const isSub = s.id === 'SUB';
-      const fill = active ? (isSub ? '#e1261c' : '#111111') : '#ffffff';
-      const stroke = active ? (isSub ? '#e1261c' : '#111111') : '#d5d3cc';
-      const titleColor = active ? '#ffffff' : '#787872';
-      const subColor = active ? '#f5f4f0' : '#a8a69e';
-      const rawLabel = active ? (names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0]) : '空闲';
+      const isTesting = (testingStage === s.id) || (testingStage === 'SL_SR' && (s.id === 'SL' || s.id === 'SR'));
+      const fill = isTesting ? '#e1261c' : (active ? (isSub ? '#e1261c' : '#111111') : '#ffffff');
+      const stroke = isTesting ? '#111111' : (active ? (isSub ? '#e1261c' : '#111111') : '#d5d3cc');
+      const strokeW = isTesting ? '2.2' : '1';
+      const titleColor = (active || isTesting) ? '#ffffff' : '#787872';
+      const subColor = (active || isTesting) ? '#f5f4f0' : '#a8a69e';
+      const rawLabel = isTesting
+        ? (active ? `● 发声中: ${names[0]}` : '● 测试信号')
+        : (active ? (names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0]) : '空闲');
       const shortLabel = rawLabel.length > 11 ? rawLabel.slice(0, 10) + '…' : rawLabel;
       svgParts.push(
-        `<rect x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" fill="${fill}" stroke="${stroke}" stroke-width="1"/>` +
+        `<rect x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeW}"/>` +
         `<text x="${s.x + s.w / 2}" y="${s.y + 15}" text-anchor="middle" font-size="9" font-weight="700" font-family="monospace" fill="${titleColor}">${escapeHtml(s.title)}</text>` +
         `<text x="${s.x + s.w / 2}" y="${s.y + 30}" text-anchor="middle" font-size="9.5" fill="${subColor}">${escapeHtml(shortLabel)}</text>`
       );
@@ -972,6 +977,24 @@
   });
   el('satHpfCheck').addEventListener('change', async (e) => {
     await postJson('/api/spatial/crossover', { satellite_hpf: e.target.checked });
+  });
+
+  document.querySelectorAll('.spatial-test-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const allBtns = Array.from(document.querySelectorAll('.spatial-test-btn'));
+      const origText = btn.textContent;
+      allBtns.forEach(b => { b.disabled = true; });
+      btn.textContent = '播放测试中…';
+      try {
+        const res = await postJson('/api/spatial/test', { test_type: btn.dataset.test });
+        if (res.message) showNotice(res.message, 4000);
+      } catch (err) {
+        showNotice(`声道测试失败：${err.message || err}`, 4000);
+      } finally {
+        btn.textContent = origText;
+        allBtns.forEach(b => { b.disabled = false; });
+      }
+    });
   });
 
   el('dashMediaPrevBtn').addEventListener('click', () => postJson('/api/media-control', { action: 'prev' }));

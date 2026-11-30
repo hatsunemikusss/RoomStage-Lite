@@ -116,3 +116,29 @@ def test_smart_presets_and_swap_lr():
     r6 = compute_preset_roles(devs_6, "cinema_5_1")
     assert set(r6.values()) == {"L", "R", "C", "SL", "SR", "SUB"}
     assert r6["bt1"] == "SUB"
+
+
+def test_spatial_test_signals_isolate_channels_and_subwoofer():
+    from syncwave.engine import SyncWaveEngine
+
+    # Left test clip has zero right energy; right test clip has zero left energy
+    tag_l, clip_l = SyncWaveEngine._build_spatial_test_segment("left")
+    tag_r, clip_r = SyncWaveEngine._build_spatial_test_segment("right")
+    assert tag_l == "L" and float(np.max(np.abs(clip_l[:, 1]))) == 0.0 and float(np.max(np.abs(clip_l[:, 0]))) > 0.2
+    assert tag_r == "R" and float(np.max(np.abs(clip_r[:, 0]))) == 0.0 and float(np.max(np.abs(clip_r[:, 1]))) > 0.2
+
+    # Bass test clip (60/75Hz) strongly drives SUB while HPF satellite stays >= 12 dB quieter
+    tag_b, clip_b = SyncWaveEngine._build_spatial_test_segment("bass")
+    assert tag_b == "SUB"
+    sub = SpatialChannelProcessor(sample_rate=48000)
+    sub.configure(mode="multi_stereo", role="SUB", has_sub=True, crossover_hz=120.0, satellite_hpf=True)
+    sat = SpatialChannelProcessor(sample_rate=48000)
+    sat.configure(mode="multi_stereo", role="L", has_sub=True, crossover_hz=120.0, satellite_hpf=True)
+    sub_rms = float(np.sqrt(np.mean(sub.process(clip_b)[4800:, 0] ** 2)))
+    sat_rms = float(np.sqrt(np.mean(sat.process(clip_b)[4800:, 0] ** 2)))
+    assert 20.0 * np.log10((sub_rms + 1e-12) / (sat_rms + 1e-12)) > 12.0
+
+    # Surround anti-phase test clip cancels completely on C and SUB (L + R == 0)
+    tag_s, clip_s = SyncWaveEngine._build_spatial_test_segment("surround")
+    assert tag_s == "SL_SR"
+    assert float(np.max(np.abs(clip_s[:, 0] + clip_s[:, 1]))) < 1e-6

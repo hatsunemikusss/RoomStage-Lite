@@ -50,6 +50,7 @@ class AudioCaptureEngine:
         self._status: str = "空闲"
         self._error: Optional[str] = None
         self._muted_for_calibration: bool = False
+        self._output_suspended: bool = False
 
     @property
     def is_running(self) -> bool:
@@ -69,6 +70,9 @@ class AudioCaptureEngine:
 
     def set_calibration_mute(self, muted: bool) -> None:
         self._muted_for_calibration = bool(muted)
+
+    def set_output_suspended(self, suspended: bool) -> None:
+        self._output_suspended = bool(suspended)
 
     def add_frame_callback(self, cb: FrameCallback) -> None:
         with self._lock:
@@ -99,6 +103,8 @@ class AudioCaptureEngine:
         self._status = "已停止"
 
     def _emit_frame(self, frame: np.ndarray, pts_ms: float) -> None:
+        if self._output_suspended:
+            return
         if self._muted_for_calibration:
             frame = np.zeros((FRAME_SAMPLES, CHANNELS), dtype=np.float32)
         sample_idx, smoothed_pts_ms = self.timeline.write(frame, pts_ms=pts_ms)

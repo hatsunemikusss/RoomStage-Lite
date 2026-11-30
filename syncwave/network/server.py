@@ -100,6 +100,10 @@ class SpatialCrossoverRequest(BaseModel):
     satellite_hpf: Optional[bool] = None
 
 
+class SpatialTestRequest(BaseModel):
+    test_type: str = "sweep"
+
+
 class ClientLogUploadRequest(BaseModel):
     token: str
     client_id: str
@@ -225,6 +229,12 @@ def create_app(engine: SyncWaveEngine, allow_dashboard_remote: bool = False) -> 
         if not allow_dashboard_remote and not _is_loopback_client(request):
             raise HTTPException(status_code=403, detail="Forbidden")
         return JSONResponse(await engine.set_spatial_crossover(body.crossover_hz, body.satellite_hpf))
+
+    @app.post("/api/spatial/test")
+    async def api_spatial_test(body: SpatialTestRequest, request: Request):
+        if not allow_dashboard_remote and not _is_loopback_client(request):
+            raise HTTPException(status_code=403, detail="Forbidden")
+        return JSONResponse(await engine.play_spatial_channel_test(body.test_type))
 
     @app.post("/api/device/rename")
     async def api_rename_device(body: RenameDeviceRequest, request: Request):
@@ -426,7 +436,7 @@ def create_app(engine: SyncWaveEngine, allow_dashboard_remote: bool = False) -> 
             )
 
             params = engine.coordinator.get_phone_sync_params(phone.client_id)
-            media_state = await engine.refresh_media_state(force_broadcast=False, broadcast=False)
+            media_state = dict(engine._media_state)
             spatial_cfg = engine.get_phone_spatial_payload(phone.client_id)
             await websocket.send_json(
                 {

@@ -11,9 +11,43 @@ import asyncio
 import ctypes
 import logging
 import sys
-from typing import Any, Dict
+import threading
+from typing import Any, Coroutine, Dict, Optional
 
 logger = logging.getLogger(__name__)
+
+# Single-flight guard so stalled Windows GSMTC players can never pile up background threads
+_gsmtc_lock = threading.Lock()
+
+
+async def _run_winrt_with_hard_timeout(coro_factory, timeout_s: float = 0.8) -> Any:
+    """Run a WinRT async call in a daemon thread with a HARD non-blocking timeout.
+
+    WinRT IAsyncOperation futures are not always cancellable by asyncio.wait_for(),
+    so running them on a daemon thread guarantees a hung media player can NEVER stall
+    the main SyncWave asyncio event loop or WebSocket handshakes.
+    """
+    if not _gsmtc_lock.acquire(blocking=False):
+        return None
+    loop = asyncio.get_running_loop()
+    fut: asyncio.Future = loop.create_future()
+
+    def _worker() -> None:
+        try:
+            res = asyncio.run(coro_factory())
+            if not fut.done():
+                loop.call_soon_threadsafe(fut.set_result, res)
+        except Exception as exc:
+            if not fut.done():
+                loop.call_soon_threadsafe(fut.set_exception, exc)
+        finally:
+            _gsmtc_lock.release()
+
+    threading.Thread(target=_worker, name="SyncWave-GSMTC", daemon=True).start()
+    try:
+        return await asyncio.wait_for(asyncio.shield(fut), timeout=timeout_s)
+    except asyncio.TimeoutError:
+        return None
 
 # Virtual key codes for Windows hardware media keys (fallback when no GSMTC session exists)
 _VK_MEDIA_NEXT_TRACK = 0xB0
@@ -110,31 +144,51 @@ async def _get_active_gsmtc_session():
     return None
 
 
+async def _query_gsmtc_now_playing_impl() -> Dict[str, Any]:
+    sess = await _get_active_gsmtc_session()
+    if sess is None:
+        return _idle_state()
+    props = await sess.try_get_media_properties_async()
+    pb = sess.get_playback_info()
+    status_val = int(pb.playback_status) if pb is not None else 0
+    status_str = _STATUS_MAP.get(status_val, "idle")
+    title = (getattr(props, "title", "") or "").strip() if props else ""
+    artist = (getattr(props, "artist", "") or "").strip() if props else ""
+    album = (getattr(props, "album_title", "") or "").strip() if props else ""
+    app = _friendly_app_name(getattr(sess, "source_app_user_model_id", "") or "")
+    return {
+        "available": bool(title or artist or app),
+        "title": title,
+        "artist": artist,
+        "album": album,
+        "app": app,
+        "status": status_str,
+    }
+
+
 async def get_now_playing() -> Dict[str, Any]:
-    """Query the active Windows media session (non-blocking, safe fallback if unavailable)."""
+    """Query the active Windows media session with a hard non-blocking timeout."""
+    if sys.platform != "win32":
+        return _idle_state()
     try:
-        sess = await asyncio.wait_for(_get_active_gsmtc_session(), timeout=1.2)
-        if sess is None:
-            return _idle_state()
-        props = await asyncio.wait_for(sess.try_get_media_properties_async(), timeout=1.2)
-        pb = sess.get_playback_info()
-        status_val = int(pb.playback_status) if pb is not None else 0
-        status_str = _STATUS_MAP.get(status_val, "idle")
-        title = (getattr(props, "title", "") or "").strip() if props else ""
-        artist = (getattr(props, "artist", "") or "").strip() if props else ""
-        album = (getattr(props, "album_title", "") or "").strip() if props else ""
-        app = _friendly_app_name(getattr(sess, "source_app_user_model_id", "") or "")
-        return {
-            "available": bool(title or artist or app),
-            "title": title,
-            "artist": artist,
-            "album": album,
-            "app": app,
-            "status": status_str,
-        }
+        res = await _run_winrt_with_hard_timeout(_query_gsmtc_now_playing_impl, timeout_s=0.8)
+        return res if isinstance(res, dict) else _idle_state()
     except Exception as exc:
         logger.debug("GSMTC query error: %s", exc)
         return _idle_state()
+
+
+async def _send_gsmtc_cmd_impl(act: str) -> bool:
+    sess = await _get_active_gsmtc_session()
+    if sess is None:
+        return False
+    if act == "play_pause":
+        return bool(await sess.try_toggle_play_pause_async())
+    if act == "next":
+        return bool(await sess.try_skip_next_async())
+    if act == "prev":
+        return bool(await sess.try_skip_previous_async())
+    return False
 
 
 async def send_media_command(action: str) -> Dict[str, Any]:
@@ -145,14 +199,8 @@ async def send_media_command(action: str) -> Dict[str, Any]:
 
     handled = False
     try:
-        sess = await asyncio.wait_for(_get_active_gsmtc_session(), timeout=1.2)
-        if sess is not None:
-            if act == "play_pause":
-                handled = bool(await asyncio.wait_for(sess.try_toggle_play_pause_async(), timeout=1.2))
-            elif act == "next":
-                handled = bool(await asyncio.wait_for(sess.try_skip_next_async(), timeout=1.2))
-            elif act == "prev":
-                handled = bool(await asyncio.wait_for(sess.try_skip_previous_async(), timeout=1.2))
+        res = await _run_winrt_with_hard_timeout(lambda: _send_gsmtc_cmd_impl(act), timeout_s=0.8)
+        handled = bool(res)
     except Exception as exc:
         logger.debug("GSMTC command '%s' failed, falling back to media key: %s", act, exc)
 
