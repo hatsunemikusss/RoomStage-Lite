@@ -55,6 +55,7 @@ class LocalOutputWorker:
         muted: bool = False,
         master_volume: float = 1.0,
         master_muted: bool = False,
+        loudness_db: float = 0.0,
     ):
         self.device = device
         self.timeline = timeline
@@ -63,6 +64,7 @@ class LocalOutputWorker:
         self.muted = bool(muted)
         self.master_volume = float(np.clip(master_volume, 0.0, 1.5))
         self.master_muted = bool(master_muted)
+        self.loudness_db = float(np.clip(loudness_db, -12.0, 6.0))
 
         self._stop_event = threading.Event()
         self._stream = None
@@ -98,6 +100,9 @@ class LocalOutputWorker:
         self.master_volume = float(np.clip(volume, 0.0, 1.5))
         if muted is not None:
             self.master_muted = bool(muted)
+
+    def set_loudness_db(self, db: float) -> None:
+        self.loudness_db = float(np.clip(db, -12.0, 6.0))
 
     def set_spatial_config(
         self,
@@ -272,7 +277,8 @@ class LocalOutputWorker:
         if self.muted or self.master_muted:
             return np.zeros((n_out_frames, CHANNELS), dtype=np.float32)
         audio = self._spatial.process(audio)
-        eff_gain = self.volume * self.master_volume
+        trim_lin = 10.0 ** (self.loudness_db / 20.0)
+        eff_gain = self.volume * self.master_volume * trim_lin
         if eff_gain <= 0.001:
             return np.zeros((n_out_frames, CHANNELS), dtype=np.float32)
         if abs(eff_gain - 1.0) > 0.005:
@@ -295,6 +301,7 @@ class LocalOutputManager:
         self._master_muted: bool = False
         self._spatial_mode: str = "whole_home"
         self._spatial_roles: Dict[str, str] = {}
+        self._loudness_db: Dict[str, float] = {}
         self._spatial_has_sub: bool = False
         self._spatial_crossover_hz: float = 120.0
         self._spatial_satellite_hpf: bool = True
@@ -330,6 +337,7 @@ class LocalOutputManager:
                         volume=vol,
                         master_volume=self._master_volume,
                         master_muted=self._master_muted,
+                        loudness_db=self._loudness_db.get(dev_id, 0.0),
                     )
                     worker.set_spatial_config(
                         mode=self._spatial_mode,
@@ -388,6 +396,20 @@ class LocalOutputManager:
                 self._master_muted = bool(muted)
             for w in self._workers.values():
                 w.set_master_volume(self._master_volume, self._master_muted)
+
+    def set_loudness_db(self, device_id: str, db: float) -> None:
+        clamped = float(np.clip(db, -12.0, 6.0))
+        with self._lock:
+            self._loudness_db[device_id] = clamped
+            w = self._workers.get(device_id)
+            if w:
+                w.set_loudness_db(clamped)
+
+    def apply_loudness_map(self, db_map: Dict[str, float]) -> None:
+        with self._lock:
+            self._loudness_db = {k: float(np.clip(v, -12.0, 6.0)) for k, v in db_map.items()}
+            for dev_id, w in self._workers.items():
+                w.set_loudness_db(self._loudness_db.get(dev_id, 0.0))
 
     def set_calibration_solo(self, active_device_id: Optional[str], delay_ms: Optional[float]) -> None:
         """During calibration, solo one local output at fixed `delay_ms` (or mute all if active_device_id is None)."""

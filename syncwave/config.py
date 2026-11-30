@@ -74,6 +74,7 @@ class SyncWaveConfig:
     playback_mode: str = "whole_home"  # "whole_home" | "multi_stereo"
     spatial_preset: str = "auto"
     device_roles: Dict[str, str] = field(default_factory=dict)
+    device_loudness_db: Dict[str, float] = field(default_factory=dict)
     crossover_hz: float = 120.0
     satellite_hpf: bool = True
     device_aliases: Dict[str, str] = field(default_factory=dict)

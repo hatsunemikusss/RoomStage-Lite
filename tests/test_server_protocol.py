@@ -147,6 +147,15 @@ def test_http_routes_and_websocket_phone_protocol(tmp_path: Path):
             client.post("/api/spatial/swap-lr")
             assert ws.receive_json()["role"] == "R"
 
+            # Test per-device loudness calibration (dB) -> pushed over WS & resettable
+            rl = client.post("/api/spatial/loudness", json={"device_id": "phone_test_01", "db": -3.5})
+            assert rl.status_code == 200 and rl.json()["db"] == -3.5
+            lt_msg = ws.receive_json()
+            assert lt_msg == {"type": "loudness-trim", "db": -3.5}
+            rl_reset = client.post("/api/spatial/loudness/reset")
+            assert rl_reset.status_code == 200
+            assert ws.receive_json() == {"type": "loudness-trim", "db": 0.0}
+
 
 def test_single_device_client_log_endpoints(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     import json

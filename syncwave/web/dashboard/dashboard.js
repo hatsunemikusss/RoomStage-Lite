@@ -84,6 +84,65 @@
     return `<select class="${cls}" data-role-id="${escapeHtml(deviceId)}" title="声道角色">${opts}</select>`;
   }
 
+  let lastSpatialLoudnessKey = '';
+  let lastLoudnessSend = 0;
+
+  function renderSpatialLoudnessSliders(sp) {
+    if (draggingControl) return;
+    const devs = sp.devices || [];
+    const key = JSON.stringify(devs.map(d => [d.device_id, d.device_name, d.role, d.loudness_db]));
+    if (key === lastSpatialLoudnessKey) return;
+    lastSpatialLoudnessKey = key;
+
+    const box = el('spatialLoudnessList');
+    if (!devs.length) {
+      box.innerHTML = '<div class="hint">请先启用至少 2 台设备进行响度校准</div>';
+      return;
+    }
+    box.innerHTML = devs.map(d => {
+      const db = Number.isFinite(d.loudness_db) ? d.loudness_db : 0.0;
+      const rCls = d.role === 'SUB' ? 'loudness-role sub' : (d.role === 'FULL' ? 'loudness-role full' : 'loudness-role');
+      const dbText = `${db > 0 ? '+' : ''}${db.toFixed(1)} dB`;
+      return `
+        <div class="loudness-row">
+          <span class="${rCls}">${escapeHtml(d.role)}</span>
+          <span class="loudness-name" title="${escapeHtml(d.device_name)}">${escapeHtml(d.device_name)}</span>
+          <input type="range" class="loudness-slider" data-id="${escapeHtml(d.device_id)}" min="-12" max="6" step="0.5" value="${db}" />
+          <div class="loudness-nudge">
+            <button type="button" class="btn tiny ghost loudness-step" data-id="${escapeHtml(d.device_id)}" data-cur="${db}" data-delta="-0.5">-</button>
+            <span class="loudness-db-val">${dbText}</span>
+            <button type="button" class="btn tiny ghost loudness-step" data-id="${escapeHtml(d.device_id)}" data-cur="${db}" data-delta="0.5">+</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    box.querySelectorAll('.loudness-slider').forEach(sl => {
+      sl.addEventListener('pointerdown', () => { draggingControl = true; });
+      sl.addEventListener('input', () => {
+        const val = Number(sl.value);
+        const valEl = sl.nextElementSibling?.querySelector('.loudness-db-val');
+        if (valEl) valEl.textContent = `${val > 0 ? '+' : ''}${val.toFixed(1)} dB`;
+        const now = performance.now();
+        if (now - lastLoudnessSend >= 45) {
+          lastLoudnessSend = now;
+          postJson('/api/spatial/loudness', { device_id: sl.dataset.id, db: val });
+        }
+      });
+      sl.addEventListener('change', async () => {
+        draggingControl = false;
+        await postJson('/api/spatial/loudness', { device_id: sl.dataset.id, db: Number(sl.value) });
+      });
+    });
+
+    box.querySelectorAll('.loudness-step').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const next = Math.max(-12, Math.min(6, Number(btn.dataset.cur) + Number(btn.dataset.delta)));
+        await postJson('/api/spatial/loudness', { device_id: btn.dataset.id, db: next });
+      });
+    });
+  }
+
   function renderSpatialPanel() {
     const sp = state?.spatial;
     if (!sp) return;
@@ -122,6 +181,17 @@
     el('satHpfCheck').checked = Boolean(sp.satellite_hpf);
     el('spatialCrossoverRow').classList.toggle('dimmed', !sp.has_sub);
 
+    const testingType = sp.testing_type || null;
+    const isLooping = testingType === 'loop_lr' || testingType === 'loop_sub';
+    el('stopSpatialTestBtn').hidden = !testingType;
+    document.querySelectorAll('.spatial-loop-btn').forEach(btn => {
+      const active = btn.dataset.test === testingType;
+      btn.classList.toggle('running', active);
+      if (btn.dataset.test === 'loop_lr') btn.textContent = active ? '● 左↔右校响中' : '左↔右交替校响';
+      if (btn.dataset.test === 'loop_sub') btn.textContent = active ? '● 低音↔主箱校响中' : '低音↔主箱校响';
+    });
+    renderSpatialLoudnessSliders(sp);
+
     const n = sp.active_count || 0;
     el('spatialHint').textContent = n < 2
       ? '当前仅启用 1 台设备，建议再勾选本机扬声器或扫码接入手机以组建多设备立体声 / 2.1 重低音。'
@@ -150,7 +220,11 @@
       const names = slotDevices[s.id];
       const active = names.length > 0;
       const isSub = s.id === 'SUB';
-      const isTesting = (testingStage === s.id) || (testingStage === 'SL_SR' && (s.id === 'SL' || s.id === 'SR'));
+      const isTesting = (
+        testingStage === s.id ||
+        (testingStage === 'SL_SR' && (s.id === 'SL' || s.id === 'SR')) ||
+        (testingStage === 'L_R' && (s.id === 'L' || s.id === 'R'))
+      );
       const fill = isTesting ? '#e1261c' : (active ? (isSub ? '#e1261c' : '#111111') : '#ffffff');
       const stroke = isTesting ? '#111111' : (active ? (isSub ? '#e1261c' : '#111111') : '#d5d3cc');
       const strokeW = isTesting ? '2.2' : '1';
@@ -977,6 +1051,29 @@
   });
   el('satHpfCheck').addEventListener('change', async (e) => {
     await postJson('/api/spatial/crossover', { satellite_hpf: e.target.checked });
+  });
+
+  document.querySelectorAll('.spatial-loop-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const curType = state?.spatial?.testing_type;
+      if (curType === btn.dataset.test) {
+        const res = await postJson('/api/spatial/test/stop');
+        if (res.message) showNotice(res.message, 2500);
+        return;
+      }
+      const res = await postJson('/api/spatial/test', { test_type: btn.dataset.test });
+      if (res.message) showNotice(res.message, 5500);
+    });
+  });
+
+  el('stopSpatialTestBtn').addEventListener('click', async () => {
+    const res = await postJson('/api/spatial/test/stop');
+    if (res.message) showNotice(res.message, 2500);
+  });
+
+  el('resetLoudnessBtn').addEventListener('click', async () => {
+    await postJson('/api/spatial/loudness/reset');
+    showNotice('所有设备的声道响度校准已归零 (0.0 dB)', 2500);
   });
 
   document.querySelectorAll('.spatial-test-btn').forEach(btn => {

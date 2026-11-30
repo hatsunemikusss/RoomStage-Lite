@@ -142,3 +142,11 @@ def test_spatial_test_signals_isolate_channels_and_subwoofer():
     tag_s, clip_s = SyncWaveEngine._build_spatial_test_segment("surround")
     assert tag_s == "SL_SR"
     assert float(np.max(np.abs(clip_s[:, 0] + clip_s[:, 1]))) < 1e-6
+
+    # Band-limited pink noise for L/R loudness matching must have identical RMS & zero crosstalk
+    _, p_l = SyncWaveEngine._build_spatial_test_segment("pink_left")
+    _, p_r = SyncWaveEngine._build_spatial_test_segment("pink_right")
+    rms_pl = float(np.sqrt(np.mean(p_l[:, 0] ** 2)))
+    rms_pr = float(np.sqrt(np.mean(p_r[:, 1] ** 2)))
+    assert abs(rms_pl - rms_pr) < 1e-6 and rms_pl > 0.15
+    assert float(np.max(np.abs(p_l[:, 1]))) == 0.0 and float(np.max(np.abs(p_r[:, 0]))) == 0.0

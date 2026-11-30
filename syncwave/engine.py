@@ -97,6 +97,7 @@ class SyncWaveEngine:
         self.capture = AudioCaptureEngine(self.timeline, target_sr=self.config.sample_rate)
         self.local_outputs = LocalOutputManager(self.timeline, self.coordinator.get_local_target_delay_ms)
         self.local_outputs.set_master_volume(self.config.master_volume, self.config.master_muted)
+        self.local_outputs.apply_loudness_map(self.config.device_loudness_db)
         self.mdns = MdnsPublisher()
 
         self.calibrator = AcousticCalibrator(
@@ -126,7 +127,10 @@ class SyncWaveEngine:
         self.server_key_path: Optional[Path] = None
         self.save_dialog_callback: Optional[Any] = None
         self._spatial_test_lock = asyncio.Lock()
+        self._spatial_test_stop = asyncio.Event()
         self._spatial_test_stage: Optional[str] = None
+        self._spatial_test_type: Optional[str] = None
+        self._spatial_test_task: Optional[asyncio.Task] = None
         self._media_state: Dict[str, Any] = {
             "available": False,
             "title": "",
@@ -305,6 +309,8 @@ class SyncWaveEngine:
         return {"ok": True, "message": f"已启动同步播放（捕获：{capture_dev.name}）", "route_message": route_msg}
 
     async def stop_broadcast(self) -> Dict[str, Any]:
+        if self._spatial_test_task and not self._spatial_test_task.done():
+            await self.stop_spatial_channel_test()
         if self.calibrator.is_running:
             await self.calibrator.cancel()
         self.capture.stop()
@@ -491,14 +497,17 @@ class SyncWaveEngine:
             "satellite_hpf": bool(self.config.satellite_hpf),
             "has_sub": has_sub,
             "roles": roles,
+            "loudness_db": {d["device_id"]: round(float(self.config.device_loudness_db.get(d["device_id"], 0.0)), 1) for d in devs},
             "active_count": len(devs),
             "testing_stage": self._spatial_test_stage,
+            "testing_type": self._spatial_test_type,
             "devices": [
                 {
                     "device_id": d["device_id"],
                     "device_name": d["device_name"],
                     "device_type": d["device_type"],
                     "role": roles.get(d["device_id"], "FULL"),
+                    "loudness_db": round(float(self.config.device_loudness_db.get(d["device_id"], 0.0)), 1),
                 }
                 for d in devs
             ],
@@ -618,6 +627,54 @@ class SyncWaveEngine:
         await self._broadcast_dashboard_state()
         return {"ok": True, "spatial": sp}
 
+    async def set_device_loudness_db(self, device_id: str, db: float) -> Dict[str, Any]:
+        clamped = round(float(max(-12.0, min(6.0, db))), 1)
+        self.config.device_loudness_db[device_id] = clamped
+        if device_id in self._phones:
+            try:
+                await self._ws_send_json(self._phones[device_id], {"type": "loudness-trim", "db": clamped})
+            except Exception:
+                pass
+        else:
+            self.local_outputs.set_loudness_db(device_id, clamped)
+        self.config.save()
+        await self._broadcast_dashboard_state()
+        return {"ok": True, "device_id": device_id, "db": clamped}
+
+    async def reset_all_loudness_db(self) -> Dict[str, Any]:
+        self.config.device_loudness_db.clear()
+        self.local_outputs.apply_loudness_map({})
+        for phone in list(self._phones.values()):
+            try:
+                await self._ws_send_json(phone, {"type": "loudness-trim", "db": 0.0})
+            except Exception:
+                pass
+        self.config.save()
+        await self._broadcast_dashboard_state()
+        return {"ok": True}
+
+    @staticmethod
+    def _build_bandlimited_pink_noise(lo_hz: float, hi_hz: float, dur_s: float = 1.1, rms: float = 0.22, seed: int = 2026) -> np.ndarray:
+        """Synthesize standing-wave-resistant equal-energy band-limited pink noise for loudness matching."""
+        sr = SAMPLE_RATE
+        n = int(sr * dur_s)
+        rng = np.random.default_rng(seed)
+        white = rng.standard_normal(n)
+        spec = np.fft.rfft(white)
+        freqs = np.fft.rfftfreq(n, d=1.0 / sr)
+        mask = (freqs >= lo_hz) & (freqs <= hi_hz)
+        pink_weight = np.zeros_like(freqs)
+        pink_weight[mask] = 1.0 / np.sqrt(np.maximum(freqs[mask], 1.0))
+        sig = np.fft.irfft(spec * pink_weight, n=n).astype(np.float32)
+        cur_rms = float(np.sqrt(np.mean(sig * sig) + 1e-12))
+        sig = np.clip(sig * (rms / cur_rms), -0.92, 0.92)
+        fade_n = min(int(sr * 0.035), n // 4)
+        if fade_n > 1:
+            ramp = 0.5 - 0.5 * np.cos(np.linspace(0.0, np.pi, fade_n, dtype=np.float32))
+            sig[:fade_n] *= ramp
+            sig[-fade_n:] *= ramp[::-1]
+        return sig
+
     @staticmethod
     def _build_spatial_test_segment(kind: str) -> Tuple[str, np.ndarray]:
         """Synthesize a stereo float32 test clip designed to exercise real spatial DSP channels."""
@@ -637,6 +694,18 @@ class SyncWaveEngine:
         if kind == "right":
             s = _two_note(659.25, 783.99)
             return ("R", np.column_stack((np.zeros_like(s), s)))
+        if kind == "pink_left":
+            s = SyncWaveEngine._build_bandlimited_pink_noise(250.0, 3500.0, dur_s=1.1, rms=0.22, seed=2026)
+            return ("L", np.column_stack((s, np.zeros_like(s))))
+        if kind == "pink_right":
+            s = SyncWaveEngine._build_bandlimited_pink_noise(250.0, 3500.0, dur_s=1.1, rms=0.22, seed=2026)
+            return ("R", np.column_stack((np.zeros_like(s), s)))
+        if kind == "pink_sub":
+            s = SyncWaveEngine._build_bandlimited_pink_noise(42.0, 95.0, dur_s=1.1, rms=0.34, seed=2027)
+            return ("SUB", np.column_stack((s, s)))
+        if kind == "pink_sat":
+            s = SyncWaveEngine._build_bandlimited_pink_noise(250.0, 2400.0, dur_s=1.1, rms=0.22, seed=2028)
+            return ("L_R", np.column_stack((s, s)))
         if kind == "bass":
             # Pure sub-bass pulses (60Hz then 75Hz) strictly below crossover to isolate SUB vs HPF satellites
             half = int(sr * 0.52)
@@ -658,110 +727,171 @@ class SyncWaveEngine:
             return ("SL_SR", np.column_stack((s, -s)))
         raise ValueError(f"Unknown spatial test kind: {kind}")
 
+    async def stop_spatial_channel_test(self) -> Dict[str, Any]:
+        self._spatial_test_stop.set()
+        task = self._spatial_test_task
+        if task and not task.done():
+            try:
+                await asyncio.wait_for(task, timeout=2.0)
+            except Exception:
+                task.cancel()
+        self._spatial_test_task = None
+        self._spatial_test_stage = None
+        self._spatial_test_type = None
+        await self._broadcast_dashboard_state()
+        return {"ok": True, "message": "已停止声道响度测试"}
+
     async def play_spatial_channel_test(self, test_type: str = "sweep") -> Dict[str, Any]:
-        """Stream a real stereo channel/subwoofer test through the LIVE spatial DSP path (NOT bypassed)."""
+        """Stream a real stereo channel/subwoofer test through the LIVE spatial DSP path (NOT bypassed).
+
+        Supports one-shot tests (`left`, `right`, `bass`, `center`, `surround`, `sweep`) and
+        continuous looping loudness-matching pink noise (`loop_lr`, `loop_sub`).
+        """
         if self.calibrator.is_running:
             return {"ok": False, "message": "请等待当前声学对齐完成"}
-        valid = ("left", "right", "bass", "center", "surround", "sweep")
+        valid = ("left", "right", "bass", "center", "surround", "sweep", "loop_lr", "loop_sub")
         kind = str(test_type or "sweep").lower()
         if kind not in valid:
             return {"ok": False, "message": f"不支持的声道测试类型: {test_type}"}
-        if self._spatial_test_lock.locked():
-            return {"ok": False, "message": "声道测试正在播放中，请稍候"}
 
-        async with self._spatial_test_lock:
-            self.refresh_hardware()
-            selected_local = self._resolve_selected_local_devices()
-            temp_started = False
-            if not self._broadcasting and selected_local:
-                for dev in selected_local:
-                    cached = self.config.calibration_cache.get(dev.id)
-                    trim = self.config.local_trims_ms.get(dev.id, 0.0)
-                    alias = self.config.device_aliases.get(dev.id, dev.name)
-                    self.coordinator.register_device(dev.id, alias, "local", cached_cal=cached, manual_trim_ms=trim)
-                self.local_outputs.sync_devices(selected_local, self.config.local_volumes)
-                for dev in selected_local:
-                    if self.config.local_muted.get(dev.id, False):
-                        self.local_outputs.set_volume(dev.id, self.config.local_volumes.get(dev.id, 1.0), True)
-                temp_started = True
+        # Stop any active test cleanly before starting a new one
+        if self._spatial_test_task and not self._spatial_test_task.done():
+            await self.stop_spatial_channel_test()
+        elif self._spatial_test_lock.locked():
+            self._spatial_test_stop.set()
+            await asyncio.sleep(0.08)
 
-            # Ensure all local outputs and phones have the exact active spatial config applied
-            await self._sync_all_spatial_targets(notify_phones=True)
-            for phone in list(self._phones.values()):
-                await self._restore_phone_sync_params(phone.client_id)
-            if temp_started:
-                await asyncio.sleep(0.12)
+        is_loop = kind in ("loop_lr", "loop_sub")
+        self._spatial_test_stop.clear()
 
-            stages = ["left", "right", "bass", "center", "surround"] if kind == "sweep" else [kind]
-            silence = np.zeros((FRAME_SAMPLES, 2), dtype=np.float32)
+        async def _run_test_body() -> None:
+            async with self._spatial_test_lock:
+                self._spatial_test_type = kind
+                self.refresh_hardware()
+                selected_local = self._resolve_selected_local_devices()
+                temp_started = False
+                if not self._broadcasting and selected_local:
+                    for dev in selected_local:
+                        cached = self.config.calibration_cache.get(dev.id)
+                        trim = self.config.local_trims_ms.get(dev.id, 0.0)
+                        alias = self.config.device_aliases.get(dev.id, dev.name)
+                        self.coordinator.register_device(dev.id, alias, "local", cached_cal=cached, manual_trim_ms=trim)
+                    self.local_outputs.sync_devices(selected_local, self.config.local_volumes)
+                    for dev in selected_local:
+                        if self.config.local_muted.get(dev.id, False):
+                            self.local_outputs.set_volume(dev.id, self.config.local_volumes.get(dev.id, 1.0), True)
+                    temp_started = True
 
-            self.capture.set_output_suspended(True)
-            try:
-                self.timeline.reset()
-                sample_idx = 0
-                seq = 1
-                wall_start = time.perf_counter()
-                t_cur = wall_start * 1000.0
-                frame_idx = 0
+                await self._sync_all_spatial_targets(notify_phones=True)
+                self.local_outputs.apply_loudness_map(self.config.device_loudness_db)
+                for phone in list(self._phones.values()):
+                    await self._restore_phone_sync_params(phone.client_id)
+                if temp_started:
+                    await asyncio.sleep(0.12)
 
-                async def _send_stereo_frame(frame: np.ndarray) -> None:
-                    nonlocal sample_idx, seq, t_cur, frame_idx
-                    _, sm_pts = self.timeline.write(frame, pts_ms=t_cur)
-                    pkt = pack_audio_frame(
-                        frame,
-                        seq=seq,
-                        capture_pts_ms=sm_pts,
-                        sample_index=sample_idx,
-                        frame_type=FRAME_TYPE_PLAYBACK,
-                        codec=CODEC_PCM16,
-                    )
-                    for phone in list(self._phones.values()):
-                        if phone.playing:
-                            try:
-                                await self._ws_send_bytes(phone, pkt)
-                            except Exception:
-                                pass
-                    seq += 1
-                    sample_idx += FRAME_SAMPLES
-                    t_cur += 20.0
-                    frame_idx += 1
-                    await self._pace_sleep(wall_start, frame_idx)
+                if kind == "sweep":
+                    base_stages = ["left", "right", "bass", "center", "surround"]
+                elif kind == "loop_lr":
+                    base_stages = ["pink_left", "pink_right"]
+                elif kind == "loop_sub":
+                    base_stages = ["pink_sub", "pink_sat"]
+                else:
+                    base_stages = [kind]
 
-                # Leading silence (480ms) so all outputs & BT/phone buffers lock cleanly onto T_common
-                for _ in range(24):
-                    await _send_stereo_frame(silence)
+                cached_segments = [self._build_spatial_test_segment(s) for s in base_stages]
+                silence = np.zeros((FRAME_SAMPLES, 2), dtype=np.float32)
 
-                for st_idx, st_kind in enumerate(stages):
-                    stage_tag, stereo_clip = self._build_spatial_test_segment(st_kind)
-                    self._spatial_test_stage = stage_tag
+                self.capture.set_output_suspended(True)
+                try:
+                    self.timeline.reset()
+                    sample_idx = 0
+                    seq = 1
+                    wall_start = time.perf_counter()
+                    t_cur = wall_start * 1000.0
+                    frame_idx = 0
+
+                    async def _send_stereo_frame(frame: np.ndarray) -> None:
+                        nonlocal sample_idx, seq, t_cur, frame_idx
+                        _, sm_pts = self.timeline.write(frame, pts_ms=t_cur)
+                        pkt = pack_audio_frame(
+                            frame,
+                            seq=seq,
+                            capture_pts_ms=sm_pts,
+                            sample_index=sample_idx,
+                            frame_type=FRAME_TYPE_PLAYBACK,
+                            codec=CODEC_PCM16,
+                        )
+                        for phone in list(self._phones.values()):
+                            if phone.playing:
+                                try:
+                                    await self._ws_send_bytes(phone, pkt)
+                                except Exception:
+                                    pass
+                        seq += 1
+                        sample_idx += FRAME_SAMPLES
+                        t_cur += 20.0
+                        frame_idx += 1
+                        await self._pace_sleep(wall_start, frame_idx)
+
+                    # Leading silence (460ms) so all outputs lock cleanly onto T_common
+                    for _ in range(23):
+                        if self._spatial_test_stop.is_set():
+                            break
+                        await _send_stereo_frame(silence)
+
+                    # Loop up to 40 cycles (~96s safety cap) for loop_lr / loop_sub, or 1 cycle for one-shot
+                    max_cycles = 40 if is_loop else 1
+                    for _cycle in range(max_cycles):
+                        if self._spatial_test_stop.is_set():
+                            break
+                        for st_idx, (stage_tag, stereo_clip) in enumerate(cached_segments):
+                            if self._spatial_test_stop.is_set():
+                                break
+                            self._spatial_test_stage = stage_tag
+                            await self._broadcast_dashboard_state()
+
+                            off = 0
+                            total = stereo_clip.shape[0]
+                            while off < total and not self._spatial_test_stop.is_set():
+                                chunk = stereo_clip[off : off + FRAME_SAMPLES]
+                                if chunk.shape[0] < FRAME_SAMPLES:
+                                    pad = np.zeros((FRAME_SAMPLES, 2), dtype=np.float32)
+                                    pad[: chunk.shape[0]] = chunk
+                                    chunk = pad
+                                await _send_stereo_frame(chunk)
+                                off += FRAME_SAMPLES
+
+                            gap_frames = 10 if (is_loop or st_idx < len(cached_segments) - 1) else 0
+                            for _ in range(gap_frames):
+                                if self._spatial_test_stop.is_set():
+                                    break
+                                await _send_stereo_frame(silence)
+
+                    # Trailing silence (~560ms) when finishing naturally
+                    if not self._spatial_test_stop.is_set():
+                        for _ in range(28):
+                            if self._spatial_test_stop.is_set():
+                                break
+                            await _send_stereo_frame(silence)
+                finally:
+                    self._spatial_test_stage = None
+                    self._spatial_test_type = None
+                    self.timeline.reset()
+                    self.capture.set_output_suspended(False)
+                    if temp_started and not self._broadcasting:
+                        self.local_outputs.stop_all()
                     await self._broadcast_dashboard_state()
 
-                    off = 0
-                    total = stereo_clip.shape[0]
-                    while off < total:
-                        chunk = stereo_clip[off : off + FRAME_SAMPLES]
-                        if chunk.shape[0] < FRAME_SAMPLES:
-                            pad = np.zeros((FRAME_SAMPLES, 2), dtype=np.float32)
-                            pad[: chunk.shape[0]] = chunk
-                            chunk = pad
-                        await _send_stereo_frame(chunk)
-                        off += FRAME_SAMPLES
+        if is_loop:
+            self._spatial_test_task = asyncio.create_task(_run_test_body())
+            msg = (
+                "已开启「左↔右等能量粉红噪声交替循环」，请一边听一边拖动下方响度校准滑块（dB）直到左右响度完全一致"
+                if kind == "loop_lr"
+                else "已开启「低音↔主箱粉红噪声交替循环」，请拖动下方低音/主箱响度滑块（dB）平衡低频量感"
+            )
+            return {"ok": True, "looping": True, "test_type": kind, "message": msg}
 
-                    if st_idx < len(stages) - 1:
-                        for _ in range(10):  # 200ms gap between sweep stages
-                            await _send_stereo_frame(silence)
-
-                # Trailing silence (~600ms) so high-latency Bluetooth/phone outputs finish the full chime
-                for _ in range(30):
-                    await _send_stereo_frame(silence)
-            finally:
-                self._spatial_test_stage = None
-                self.timeline.reset()
-                self.capture.set_output_suspended(False)
-                if temp_started and not self._broadcasting:
-                    self.local_outputs.stop_all()
-                await self._broadcast_dashboard_state()
-
+        await _run_test_body()
         label_map = {
             "left": "左声道 (L)",
             "right": "右声道 (R)",
@@ -770,7 +900,7 @@ class SyncWaveEngine:
             "surround": "环绕差模 (SL/SR)",
             "sweep": "全声道巡检 (L → R → SUB → C → SL/SR)",
         }
-        return {"ok": True, "test_type": kind, "message": f"已完成 {label_map[kind]} 播放测试"}
+        return {"ok": True, "looping": False, "test_type": kind, "message": f"已完成 {label_map[kind]} 播放测试"}
 
     async def rename_device(self, device_id: str, new_name: str) -> Dict[str, Any]:
         clean = str(new_name or "").strip()[:48]

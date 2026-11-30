@@ -162,9 +162,12 @@
               </div>
 
               <div class="spatial-test-bar">
-                <span class="meta-k">声道与低音实测</span>
+                <span class="meta-k">声道与响度实测</span>
                 <div class="spatial-test-btns">
-                  <button type="button" class="btn small dark spatial-test-btn" data-test="sweep">全声道巡检</button>
+                  <button type="button" class="btn small primary spatial-loop-btn" data-test="loop_lr">左↔右交替校响</button>
+                  <button type="button" class="btn small dark spatial-loop-btn" data-test="loop_sub">低音↔主箱校响</button>
+                  <button id="stopSpatialTestBtn" type="button" class="btn small danger" hidden>■ 停止测试</button>
+                  <button type="button" class="btn small outline spatial-test-btn" data-test="sweep">全声道巡检</button>
                   <button type="button" class="btn small outline spatial-test-btn" data-test="left">测左 L</button>
                   <button type="button" class="btn small outline spatial-test-btn" data-test="right">测右 R</button>
                   <button type="button" class="btn small outline spatial-test-btn" data-test="bass">测低音 SUB</button>
@@ -172,6 +175,15 @@
                   <button type="button" class="btn small outline spatial-test-btn" data-test="surround">测环绕 SL/SR</button>
                 </div>
               </div>
+
+              <div class="loudness-cal-box">
+                <div class="loudness-cal-head">
+                  <span class="meta-k">声道响度平衡校准 (dB) · 边听交替粉红噪声边拖动对齐响度</span>
+                  <button id="resetLoudnessBtn" type="button" class="btn tiny ghost">全部归 0 dB</button>
+                </div>
+                <div id="spatialLoudnessList" class="loudness-list"></div>
+              </div>
+
               <div id="spatialHint" class="mono-note">可在下方设备列表中为任意设备单独指定声道角色（L / R / SUB / C / SL / SR / FULL），切换实时生效。</div>
             </div>
 

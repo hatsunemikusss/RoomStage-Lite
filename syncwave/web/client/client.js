@@ -159,6 +159,7 @@
   let remoteMuted = false;
   let masterVolume = 1.0;
   let masterMuted = false;
+  let loudnessTrimDb = 0.0;
   let draggingMasterVol = false;
   let lastMasterVolSendPerf = 0;
   let mediaState = { available: false, title: '', artist: '', album: '', app: '', status: 'idle' };
@@ -251,9 +252,10 @@
     updateHostGainBadge();
     if (!gainNode || !audioCtx) return;
     // Always output full gain during acoustic calibration so muted/quiet sliders never break measurement
+    const trimLin = Math.pow(10, Math.max(-12, Math.min(6, loudnessTrimDb)) / 20);
     const target = isCalibrating
       ? 1.0
-      : ((remoteMuted || masterMuted) ? 0.0 : Math.max(0.0, Math.min(2.0, remoteVolume * masterVolume)));
+      : ((remoteMuted || masterMuted) ? 0.0 : Math.max(0.0, Math.min(2.5, remoteVolume * masterVolume * trimLin)));
     try {
       gainNode.gain.setTargetAtTime(target, audioCtx.currentTime, 0.015);
     } catch {
@@ -763,6 +765,7 @@
           };
           if (Number.isFinite(msg.masterVolume)) masterVolume = msg.masterVolume;
           if (typeof msg.masterMuted === 'boolean') masterMuted = msg.masterMuted;
+          if (Number.isFinite(msg.loudnessDb)) loudnessTrimDb = msg.loudnessDb;
           if (msg.mediaState && typeof msg.mediaState === 'object') {
             mediaState = { ...mediaState, ...msg.mediaState };
           }
@@ -872,6 +875,14 @@
           if (typeof msg.muted === 'boolean') masterMuted = msg.muted;
           applyOutputGain();
           renderMediaAndMasterVolume();
+          break;
+
+        case 'loudness-trim':
+          if (Number.isFinite(msg.db)) {
+            loudnessTrimDb = Math.max(-12, Math.min(6, msg.db));
+            applyOutputGain();
+            recordLog('INFO', 'loudness-trim', `db=${loudnessTrimDb >= 0 ? '+' : ''}${loudnessTrimDb.toFixed(1)}dB`);
+          }
           break;
 
         case 'media-state':

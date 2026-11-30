@@ -104,6 +104,11 @@ class SpatialTestRequest(BaseModel):
     test_type: str = "sweep"
 
 
+class SpatialLoudnessRequest(BaseModel):
+    device_id: str
+    db: float
+
+
 class ClientLogUploadRequest(BaseModel):
     token: str
     client_id: str
@@ -235,6 +240,24 @@ def create_app(engine: SyncWaveEngine, allow_dashboard_remote: bool = False) -> 
         if not allow_dashboard_remote and not _is_loopback_client(request):
             raise HTTPException(status_code=403, detail="Forbidden")
         return JSONResponse(await engine.play_spatial_channel_test(body.test_type))
+
+    @app.post("/api/spatial/test/stop")
+    async def api_spatial_test_stop(request: Request):
+        if not allow_dashboard_remote and not _is_loopback_client(request):
+            raise HTTPException(status_code=403, detail="Forbidden")
+        return JSONResponse(await engine.stop_spatial_channel_test())
+
+    @app.post("/api/spatial/loudness")
+    async def api_spatial_loudness(body: SpatialLoudnessRequest, request: Request):
+        if not allow_dashboard_remote and not _is_loopback_client(request):
+            raise HTTPException(status_code=403, detail="Forbidden")
+        return JSONResponse(await engine.set_device_loudness_db(body.device_id, body.db))
+
+    @app.post("/api/spatial/loudness/reset")
+    async def api_spatial_loudness_reset(request: Request):
+        if not allow_dashboard_remote and not _is_loopback_client(request):
+            raise HTTPException(status_code=403, detail="Forbidden")
+        return JSONResponse(await engine.reset_all_loudness_db())
 
     @app.post("/api/device/rename")
     async def api_rename_device(body: RenameDeviceRequest, request: Request):
@@ -447,6 +470,7 @@ def create_app(engine: SyncWaveEngine, allow_dashboard_remote: bool = False) -> 
                     "codec": engine.config.codec,
                     "masterVolume": engine.config.master_volume,
                     "masterMuted": engine.config.master_muted,
+                    "loudnessDb": round(float(engine.config.device_loudness_db.get(phone.client_id, 0.0)), 1),
                     "mediaState": media_state,
                     "spatial": spatial_cfg,
                     **params,
