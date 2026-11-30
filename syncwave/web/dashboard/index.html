@@ -119,6 +119,57 @@
           </div>
         </div>
 
+        <!-- Playback Mode Bar (Whole-Home vs Multi-Device Spatial Stereo) -->
+        <div class="panel-box mode-bar-box">
+          <div class="mode-bar-head">
+            <div class="mode-title-group">
+              <span class="section-tag">PLAYBACK MODE · 声场与声道模式</span>
+              <div class="mode-title-row">
+                <strong id="spatialModeTitle">全屋音响模式</strong>
+                <span id="spatialSummaryBadge" class="tag">所有设备播放完整立体声</span>
+              </div>
+            </div>
+            <div class="mode-switch" role="tablist" aria-label="播放模式切换">
+              <button id="modeWholeHomeBtn" type="button" class="mode-btn active">全屋音响模式 · ALL FULL</button>
+              <button id="modeMultiStereoBtn" type="button" class="mode-btn">多设备立体声 · SPATIAL</button>
+            </div>
+          </div>
+
+          <div id="spatialWorkbench" class="spatial-workbench" hidden>
+            <div class="spatial-controls-col">
+              <div class="sub-head">一键声场预设（按设备数灵活编排）</div>
+              <div class="preset-pills" id="spatialPresetRow">
+                <button type="button" class="btn small outline preset-btn" data-preset="auto">自动推荐</button>
+                <button type="button" class="btn small outline preset-btn" data-preset="stereo_2_0">2.0 左右声道</button>
+                <button type="button" class="btn small outline preset-btn" data-preset="sub_2_1">2.1 重低音</button>
+                <button type="button" class="btn small outline preset-btn" data-preset="front_3_0">3.0 左中右</button>
+                <button type="button" class="btn small outline preset-btn" data-preset="surround_4_0">4.0 环绕</button>
+                <button type="button" class="btn small outline preset-btn" data-preset="dual_stereo_4">双倍立体声</button>
+                <button type="button" class="btn small outline preset-btn" data-preset="cinema_5_1">5.1 影院</button>
+                <button id="swapLrBtn" type="button" class="btn small dark">左右互换 L↔R</button>
+              </div>
+
+              <div id="spatialCrossoverRow" class="crossover-row">
+                <div class="crossover-slider-wrap">
+                  <span class="meta-k">LR24 低音分频点</span>
+                  <input id="crossoverSlider" type="range" min="60" max="200" step="5" value="120" />
+                  <strong id="crossoverVal" class="mono-val">120 Hz</strong>
+                </div>
+                <label class="swiss-check">
+                  <input id="satHpfCheck" type="checkbox" checked />
+                  <span>存在重低音设备时，自动对卫星箱启用同相高通分频</span>
+                </label>
+              </div>
+              <div id="spatialHint" class="mono-note">可在下方设备列表中为任意设备单独指定声道角色（L / R / SUB / C / SL / SR / FULL），切换实时生效。</div>
+            </div>
+
+            <div class="spatial-stage-col">
+              <div class="sub-head">2D 声场布局示意</div>
+              <svg id="spatialStageSvg" class="stage-svg" viewBox="0 0 340 164" aria-label="多设备声场布局图"></svg>
+            </div>
+          </div>
+        </div>
+
         <div class="swiss-split">
           <!-- Left: Active Outputs & Capture Source -->
           <div class="panel-box">

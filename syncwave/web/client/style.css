@@ -84,6 +84,33 @@ h1 {
   margin-top: 4px;
 }
 
+.brand-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.role-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.role-badge.spatial {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #ffffff;
+}
+.role-badge.sub {
+  border-color: var(--vermilion);
+  background: var(--vermilion);
+  color: #ffffff;
+}
 .tag {
   font-family: var(--font-mono);
   font-size: 10px;

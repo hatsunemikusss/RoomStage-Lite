@@ -32,6 +32,33 @@
     }
   }
 
+  function makeBiquad(type, cutoffHz, sr) {
+    const safeSr = Math.max(8000, sr);
+    const fc = Math.max(20, Math.min(safeSr * 0.45, cutoffHz));
+    const w0 = (2 * Math.PI * fc) / safeSr;
+    const cosW0 = Math.cos(w0);
+    const sinW0 = Math.sin(w0);
+    const alpha = sinW0 / (2 * Math.SQRT1_2);
+    const a0 = 1 + alpha;
+    const b0 = (type === 'lowpass' ? (1 - cosW0) * 0.5 : (1 + cosW0) * 0.5) / a0;
+    const b1 = (type === 'lowpass' ? (1 - cosW0) : -(1 + cosW0)) / a0;
+    return { b0, b1, b2: b0, a1: (-2 * cosW0) / a0, a2: (1 - alpha) / a0, z1: 0, z2: 0 };
+  }
+
+  function buildFallbackSpatialStages(mode, role, hasSub, crossoverHz, satelliteHpf, sr) {
+    if (mode !== 'multi_stereo' || role === 'FULL') return [];
+    const fc = Math.max(60, Math.min(200, crossoverHz || 120));
+    if (role === 'SUB') return [makeBiquad('lowpass', fc, sr), makeBiquad('lowpass', fc, sr)];
+    if (role === 'L' || role === 'R' || role === 'C') {
+      return (hasSub && satelliteHpf) ? [makeBiquad('highpass', fc, sr), makeBiquad('highpass', fc, sr)] : [];
+    }
+    if (role === 'SL' || role === 'SR') {
+      const hpFc = Math.max(120, (hasSub && satelliteHpf) ? fc : 120);
+      return [makeBiquad('highpass', hpFc, sr), makeBiquad('highpass', hpFc, sr), makeBiquad('lowpass', 7500, sr)];
+    }
+    return [];
+  }
+
   class FallbackScheduledPlayer {
     constructor(audioContext, destination, clockFilter, onProbeStarted) {
       this.ctx = audioContext;
@@ -42,6 +69,12 @@
       this.anchorOffsetMs = 0;
       this.manualTrimMs = 0;
       this.calibrating = false;
+      this.spatialMode = 'whole_home';
+      this.spatialRole = 'FULL';
+      this.spatialHasSub = false;
+      this.spatialCrossoverHz = 120;
+      this.spatialSatHpf = true;
+      this.spatialStages = [];
       this.nextTime = 0;
       this.probeNextTime = 0;
       this.ackedBursts = new Set();
@@ -56,6 +89,29 @@
       if (Number.isFinite(anchorOffsetMs)) this.anchorOffsetMs = anchorOffsetMs;
       if (Number.isFinite(manualTrimMs)) this.manualTrimMs = manualTrimMs;
       if (typeof calibrating === 'boolean') this.calibrating = calibrating;
+    }
+
+    setSpatialConfig({ mode, role, hasSub, crossoverHz, satelliteHpf }) {
+      const nextMode = mode === 'multi_stereo' ? 'multi_stereo' : 'whole_home';
+      const nextRole = typeof role === 'string' ? role : 'FULL';
+      const nextHasSub = Boolean(hasSub);
+      const nextFc = Number.isFinite(crossoverHz) ? Math.max(60, Math.min(200, crossoverHz)) : 120;
+      const nextHpf = typeof satelliteHpf === 'boolean' ? satelliteHpf : true;
+      if (
+        nextMode === this.spatialMode &&
+        nextRole === this.spatialRole &&
+        nextHasSub === this.spatialHasSub &&
+        Math.abs(nextFc - this.spatialCrossoverHz) <= 0.25 &&
+        nextHpf === this.spatialSatHpf
+      ) {
+        return;
+      }
+      this.spatialMode = nextMode;
+      this.spatialRole = nextRole;
+      this.spatialHasSub = nextHasSub;
+      this.spatialCrossoverHz = nextFc;
+      this.spatialSatHpf = nextHpf;
+      this.spatialStages = buildFallbackSpatialStages(nextMode, nextRole, nextHasSub, nextFc, nextHpf, 48000);
     }
 
     reset() {
@@ -91,6 +147,34 @@
         for (let i = 0; i < frameCount; i++) {
           outL[i] = pcm[i * 2] / 32768.0;
           outR[i] = pcm[i * 2 + 1] / 32768.0;
+        }
+      }
+
+      if (frameType !== 2 && !this.calibrating && this.spatialMode === 'multi_stereo' && this.spatialRole !== 'FULL') {
+        const role = this.spatialRole;
+        const stages = this.spatialStages;
+        for (let i = 0; i < frameCount; i++) {
+          const l = outL[i];
+          const r = outR[i];
+          let mono;
+          if (role === 'L') mono = l;
+          else if (role === 'R') mono = r;
+          else if (role === 'SUB' || role === 'C') mono = 0.5 * (l + r);
+          else if (role === 'SL') mono = 0.78 * l - 0.48 * r;
+          else if (role === 'SR') mono = 0.78 * r - 0.48 * l;
+          else mono = 0.5 * (l + r);
+
+          for (let k = 0; k < stages.length; k++) {
+            const s = stages[k];
+            const y = s.b0 * mono + s.z1;
+            s.z1 = s.b1 * mono - s.a1 * y + s.z2;
+            s.z2 = s.b2 * mono - s.a2 * y;
+            mono = y;
+          }
+          if (mono > 1.0) mono = 1.0;
+          else if (mono < -1.0) mono = -1.0;
+          outL[i] = mono;
+          outR[i] = mono;
         }
       }
 

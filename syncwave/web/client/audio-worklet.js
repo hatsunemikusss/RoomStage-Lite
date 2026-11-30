@@ -39,6 +39,72 @@ function decodeAdpcmChannel(pred, index, bytes, offset, n, outFloat) {
   }
 }
 
+const BUTTERWORTH_Q = Math.SQRT1_2;
+
+function computeBiquadCoeffs(type, cutoffHz, sr, q = BUTTERWORTH_Q) {
+  const safeSr = Math.max(8000, sr);
+  const fc = Math.max(20, Math.min(safeSr * 0.45, cutoffHz));
+  const w0 = (2 * Math.PI * fc) / safeSr;
+  const cosW0 = Math.cos(w0);
+  const sinW0 = Math.sin(w0);
+  const alpha = sinW0 / (2 * q);
+  const a0 = 1 + alpha;
+  let b0, b1, b2;
+  if (type === 'lowpass') {
+    b0 = ((1 - cosW0) * 0.5) / a0;
+    b1 = (1 - cosW0) / a0;
+    b2 = b0;
+  } else {
+    b0 = ((1 + cosW0) * 0.5) / a0;
+    b1 = -(1 + cosW0) / a0;
+    b2 = b0;
+  }
+  const a1 = (-2 * cosW0) / a0;
+  const a2 = (1 - alpha) / a0;
+  return { b0, b1, b2, a1, a2, z1: 0, z2: 0 };
+}
+
+function buildSpatialStages(mode, role, hasSub, crossoverHz, satelliteHpf, sr) {
+  if (mode !== 'multi_stereo' || role === 'FULL') return [];
+  const fc = Math.max(60, Math.min(200, crossoverHz || 120));
+  if (role === 'SUB') {
+    return [
+      computeBiquadCoeffs('lowpass', fc, sr),
+      computeBiquadCoeffs('lowpass', fc, sr),
+    ];
+  }
+  if (role === 'L' || role === 'R' || role === 'C') {
+    if (hasSub && satelliteHpf) {
+      return [
+        computeBiquadCoeffs('highpass', fc, sr),
+        computeBiquadCoeffs('highpass', fc, sr),
+      ];
+    }
+    return [];
+  }
+  if (role === 'SL' || role === 'SR') {
+    const hpFc = Math.max(120, (hasSub && satelliteHpf) ? fc : 120);
+    return [
+      computeBiquadCoeffs('highpass', hpFc, sr),
+      computeBiquadCoeffs('highpass', hpFc, sr),
+      computeBiquadCoeffs('lowpass', 7500, sr),
+    ];
+  }
+  return [];
+}
+
+function processBiquadChain(stages, x) {
+  let y = x;
+  for (let k = 0; k < stages.length; k++) {
+    const s = stages[k];
+    const out = s.b0 * y + s.z1;
+    s.z1 = s.b1 * y - s.a1 * out + s.z2;
+    s.z2 = s.b2 * y - s.a2 * out;
+    y = out;
+  }
+  return y;
+}
+
 class SyncWavePlayoutProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
@@ -76,6 +142,14 @@ class SyncWavePlayoutProcessor extends AudioWorkletProcessor {
     this.fadeRemaining = 0;
     this.fadeTotal = 0;
 
+    // Spatial playback mode & LR24 crossover state (matches syncwave/audio/spatial_dsp.py)
+    this.spatialMode = 'whole_home';
+    this.spatialRole = 'FULL';
+    this.spatialHasSub = false;
+    this.spatialCrossoverHz = 120;
+    this.spatialSatHpf = true;
+    this.spatialStages = [];
+
     // Calibration probe FIFO (bypasses music timeline during acoustic sweep)
     this.probeChunks = [];
     this.activeProbe = null;
@@ -106,6 +180,31 @@ class SyncWavePlayoutProcessor extends AudioWorkletProcessor {
       if (Number.isFinite(msg.anchorOffsetMs)) this.anchorOffsetMs = msg.anchorOffsetMs;
       if (Number.isFinite(msg.manualTrimMs)) this.manualTrimMs = msg.manualTrimMs;
       if (typeof msg.calibrating === 'boolean') this.calibrating = msg.calibrating;
+      return;
+    }
+    if (msg.type === 'spatial-config') {
+      const nextMode = msg.mode === 'multi_stereo' ? 'multi_stereo' : 'whole_home';
+      const nextRole = typeof msg.role === 'string' ? msg.role : 'FULL';
+      const nextHasSub = Boolean(msg.hasSub);
+      const nextFc = Number.isFinite(msg.crossoverHz) ? Math.max(60, Math.min(200, msg.crossoverHz)) : 120;
+      const nextHpf = typeof msg.satelliteHpf === 'boolean' ? msg.satelliteHpf : true;
+      const changed = (
+        nextMode !== this.spatialMode ||
+        nextRole !== this.spatialRole ||
+        nextHasSub !== this.spatialHasSub ||
+        Math.abs(nextFc - this.spatialCrossoverHz) > 0.25 ||
+        nextHpf !== this.spatialSatHpf
+      );
+      if (changed) {
+        this.spatialMode = nextMode;
+        this.spatialRole = nextRole;
+        this.spatialHasSub = nextHasSub;
+        this.spatialCrossoverHz = nextFc;
+        this.spatialSatHpf = nextHpf;
+        this.spatialStages = buildSpatialStages(nextMode, nextRole, nextHasSub, nextFc, nextHpf, sampleRate);
+        this.fadeTotal = Math.max(1, Math.round(sampleRate * 0.010));
+        this.fadeRemaining = this.fadeTotal;
+      }
       return;
     }
     if (msg.type === 'reset') {
@@ -331,6 +430,9 @@ class SyncWavePlayoutProcessor extends AudioWorkletProcessor {
     const minIdx = this.oldestSampleIdx;
     const maxIdx = this.writeSampleIdx - 2;
     let hadUnderrun = false;
+    const useSpatial = (!this.calibrating && this.spatialMode === 'multi_stereo' && this.spatialRole !== 'FULL');
+    const role = this.spatialRole;
+    const stages = this.spatialStages;
 
     for (let i = 0; i < n; i++) {
       const pos = this.readPos;
@@ -341,6 +443,25 @@ class SyncWavePlayoutProcessor extends AudioWorkletProcessor {
         const s1 = (i0 + 1) % cap;
         let l = this.ringL[s0] * (1 - frac) + this.ringL[s1] * frac;
         let r = this.ringR[s0] * (1 - frac) + this.ringR[s1] * frac;
+
+        if (useSpatial) {
+          let mono;
+          if (role === 'L') mono = l;
+          else if (role === 'R') mono = r;
+          else if (role === 'SUB' || role === 'C') mono = 0.5 * (l + r);
+          else if (role === 'SL') mono = 0.78 * l - 0.48 * r;
+          else if (role === 'SR') mono = 0.78 * r - 0.48 * l;
+          else mono = 0.5 * (l + r);
+
+          if (stages.length) {
+            mono = processBiquadChain(stages, mono);
+          }
+          if (mono > 1.0) mono = 1.0;
+          else if (mono < -1.0) mono = -1.0;
+          l = mono;
+          r = mono;
+        }
+
         if (this.fadeRemaining > 0) {
           const p = 1 - (this.fadeRemaining / this.fadeTotal);
           const gain = 0.5 - 0.5 * Math.cos(Math.PI * p);

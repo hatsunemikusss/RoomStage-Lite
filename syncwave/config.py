@@ -71,6 +71,11 @@ class SyncWaveConfig:
     phone_muted: Dict[str, bool] = field(default_factory=dict)
     master_volume: float = 1.0
     master_muted: bool = False
+    playback_mode: str = "whole_home"  # "whole_home" | "multi_stereo"
+    spatial_preset: str = "auto"
+    device_roles: Dict[str, str] = field(default_factory=dict)
+    crossover_hz: float = 120.0
+    satellite_hpf: bool = True
     device_aliases: Dict[str, str] = field(default_factory=dict)
     local_trims_ms: Dict[str, float] = field(default_factory=dict)
     last_mic_baseline_ms: float = 12.0

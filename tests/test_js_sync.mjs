@@ -156,3 +156,54 @@ print(json.dumps({"enc": base64.b64encode(enc).decode(), "decL": dec[:,0].tolist
   assert.ok(maxJumpMs < 0.5, `1-hour anchored clock error too large: ${maxJumpMs.toFixed(3)}ms`);
   console.log(`PASS: 1-hour (3600s) anchored clock bridge max error=${maxJumpMs.toFixed(4)}ms`);
 }
+
+// 5. Python <-> JS LR24 Crossover sample-for-sample numerical parity test:
+//    Guarantees PC local subwoofer (Python sosfilt) and phone L/R satellites (JS DF2T) sum in-phase!
+{
+  const pyOut = execFileSync(
+    process.platform === 'win32' ? '.venv\\Scripts\\python.exe' : '.venv/bin/python',
+    [
+      '-c',
+      'import json, numpy as np; from scipy.signal import sosfilt; from syncwave.audio.spatial_dsp import make_lr24_sos; ' +
+      't=np.arange(1024,dtype=np.float64)/48000.0; x=0.5*np.sin(2*np.pi*120*t)+0.3*np.sin(2*np.pi*600*t); ' +
+      'lp=sosfilt(make_lr24_sos("lowpass",120.0,48000.0),x); hp=sosfilt(make_lr24_sos("highpass",120.0,48000.0),x); ' +
+      'print(json.dumps({"x":x.tolist(),"lp":lp.tolist(),"hp":hp.tolist()}))',
+    ],
+    { encoding: 'utf-8' }
+  );
+  const { x, lp: pyLp, hp: pyHp } = JSON.parse(pyOut.trim());
+
+  const makeBiquad = (type, fc, sr) => {
+    const w0 = (2 * Math.PI * fc) / sr;
+    const c = Math.cos(w0), s = Math.sin(w0);
+    const alpha = s / (2 * Math.SQRT1_2);
+    const a0 = 1 + alpha;
+    const b0 = (type === 'lowpass' ? (1 - c) * 0.5 : (1 + c) * 0.5) / a0;
+    const b1 = (type === 'lowpass' ? (1 - c) : -(1 + c)) / a0;
+    return { b0, b1, b2: b0, a1: (-2 * c) / a0, a2: (1 - alpha) / a0, z1: 0, z2: 0 };
+  };
+  const runLR24 = (type, arr) => {
+    const stages = [makeBiquad(type, 120.0, 48000.0), makeBiquad(type, 120.0, 48000.0)];
+    return arr.map((sample) => {
+      let y = sample;
+      for (const st of stages) {
+        const out = st.b0 * y + st.z1;
+        st.z1 = st.b1 * y - st.a1 * out + st.z2;
+        st.z2 = st.b2 * y - st.a2 * out;
+        y = out;
+      }
+      return y;
+    });
+  };
+
+  const jsLp = runLR24('lowpass', x);
+  const jsHp = runLR24('highpass', x);
+  let maxErrLp = 0, maxErrHp = 0;
+  for (let i = 0; i < x.length; i++) {
+    maxErrLp = Math.max(maxErrLp, Math.abs(jsLp[i] - pyLp[i]));
+    maxErrHp = Math.max(maxErrHp, Math.abs(jsHp[i] - pyHp[i]));
+  }
+  assert.ok(maxErrLp < 1e-6, `LR24 LPF Python/JS mismatch: ${maxErrLp}`);
+  assert.ok(maxErrHp < 1e-6, `LR24 HPF Python/JS mismatch: ${maxErrHp}`);
+  console.log(`PASS: Python <-> JS LR24 parity maxErr LPF=${maxErrLp.toExponential(2)} HPF=${maxErrHp.toExponential(2)}`);
+}

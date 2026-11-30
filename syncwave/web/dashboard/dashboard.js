@@ -63,6 +63,106 @@
 
   // Track slider pointer interactions so live telemetry updates never interrupt user dragging
   window.addEventListener('pointerup', () => { draggingControl = false; });
+
+  const ROLE_OPTIONS = [
+    ['L', 'L · 左声道'],
+    ['R', 'R · 右声道'],
+    ['SUB', 'SUB · 低音'],
+    ['C', 'C · 中置'],
+    ['SL', 'SL · 左环绕'],
+    ['SR', 'SR · 右环绕'],
+    ['FULL', 'FULL · 全频'],
+  ];
+
+  function renderRoleSelectHtml(deviceId, role) {
+    if (state?.spatial?.mode !== 'multi_stereo') return '';
+    const r = role || 'FULL';
+    const cls = r === 'SUB' ? 'role-select role-sub' : ((r === 'L' || r === 'R') ? 'role-select role-lr' : 'role-select');
+    const opts = ROLE_OPTIONS.map(([val, label]) =>
+      `<option value="${val}" ${val === r ? 'selected' : ''}>${label}</option>`
+    ).join('');
+    return `<select class="${cls}" data-role-id="${escapeHtml(deviceId)}" title="声道角色">${opts}</select>`;
+  }
+
+  function renderSpatialPanel() {
+    const sp = state?.spatial;
+    if (!sp) return;
+    const isSpatial = sp.mode === 'multi_stereo';
+
+    el('modeWholeHomeBtn').classList.toggle('active', !isSpatial);
+    el('modeMultiStereoBtn').classList.toggle('active', isSpatial);
+    el('modeMultiStereoBtn').classList.toggle('spatial-on', isSpatial);
+    el('spatialWorkbench').hidden = !isSpatial;
+
+    el('spatialModeTitle').textContent = isSpatial ? '多设备立体声模式' : '全屋音响模式';
+    const badge = el('spatialSummaryBadge');
+    if (!isSpatial) {
+      badge.textContent = '所有设备播放完整立体声 (FULL L+R)';
+      badge.className = 'tag';
+    } else {
+      const counts = {};
+      for (const d of (sp.devices || [])) counts[d.role] = (counts[d.role] || 0) + 1;
+      const order = ['L', 'C', 'R', 'SUB', 'SL', 'SR', 'FULL'];
+      const parts = order.filter(r => counts[r]).map(r => (counts[r] > 1 ? `${counts[r]}×${r}` : r));
+      const summary = parts.length ? parts.join(' + ') : '等待启用设备';
+      badge.textContent = sp.has_sub ? `${summary} · LR24 ${Math.round(sp.crossover_hz)}Hz` : summary;
+      badge.className = 'tag ok';
+    }
+
+    if (!isSpatial) return;
+
+    document.querySelectorAll('.preset-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.preset === sp.preset);
+    });
+
+    if (!draggingControl) {
+      el('crossoverSlider').value = String(Math.round(sp.crossover_hz || 120));
+    }
+    el('crossoverVal').textContent = `${Math.round(sp.crossover_hz || 120)} Hz`;
+    el('satHpfCheck').checked = Boolean(sp.satellite_hpf);
+    el('spatialCrossoverRow').classList.toggle('dimmed', !sp.has_sub);
+
+    const n = sp.active_count || 0;
+    el('spatialHint').textContent = n < 2
+      ? '当前仅启用 1 台设备，建议再勾选本机扬声器或扫码接入手机以组建多设备立体声 / 2.1 重低音。'
+      : `已激活 ${n} 台设备 · 声学对齐时将自动旁路分频器，确保扫频测量零误差。`;
+
+    // Render crisp Swiss 2D Soundstage SVG
+    const slotDevices = { L: [], C: [], R: [], SUB: [], SL: [], SR: [], FULL: [] };
+    for (const d of (sp.devices || [])) {
+      (slotDevices[d.role] || slotDevices.FULL).push(d.device_name);
+    }
+    const slots = [
+      { id: 'L',   x: 16,  y: 12,  w: 94, h: 40, title: 'L · 左声道' },
+      { id: 'C',   x: 123, y: 12,  w: 94, h: 40, title: 'C · 中置' },
+      { id: 'R',   x: 230, y: 12,  w: 94, h: 40, title: 'R · 右声道' },
+      { id: 'SUB', x: 123, y: 62,  w: 94, h: 36, title: `SUB ≤${Math.round(sp.crossover_hz)}Hz` },
+      { id: 'SL',  x: 16,  y: 112, w: 94, h: 40, title: 'SL · 左环绕' },
+      { id: 'SR',  x: 230, y: 112, w: 94, h: 40, title: 'SR · 右环绕' },
+    ];
+    const svgParts = [
+      '<circle cx="170" cy="128" r="18" fill="#ffffff" stroke="#b8b5ad" stroke-width="1" stroke-dasharray="3 2"/>',
+      '<circle cx="170" cy="128" r="3.5" fill="#111111"/>',
+      '<text x="170" y="156" text-anchor="middle" font-size="9" font-family="monospace" fill="#787872">LISTENER · 听音位</text>',
+    ];
+    for (const s of slots) {
+      const names = slotDevices[s.id];
+      const active = names.length > 0;
+      const isSub = s.id === 'SUB';
+      const fill = active ? (isSub ? '#e1261c' : '#111111') : '#ffffff';
+      const stroke = active ? (isSub ? '#e1261c' : '#111111') : '#d5d3cc';
+      const titleColor = active ? '#ffffff' : '#787872';
+      const subColor = active ? '#f5f4f0' : '#a8a69e';
+      const rawLabel = active ? (names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0]) : '空闲';
+      const shortLabel = rawLabel.length > 11 ? rawLabel.slice(0, 10) + '…' : rawLabel;
+      svgParts.push(
+        `<rect x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" fill="${fill}" stroke="${stroke}" stroke-width="1"/>` +
+        `<text x="${s.x + s.w / 2}" y="${s.y + 15}" text-anchor="middle" font-size="9" font-weight="700" font-family="monospace" fill="${titleColor}">${escapeHtml(s.title)}</text>` +
+        `<text x="${s.x + s.w / 2}" y="${s.y + 30}" text-anchor="middle" font-size="9.5" fill="${subColor}">${escapeHtml(shortLabel)}</text>`
+      );
+    }
+    el('spatialStageSvg').innerHTML = svgParts.join('');
+  }
   window.addEventListener('pointercancel', () => { draggingControl = false; });
 
   function getDisplayName(deviceId, fallbackName) {
@@ -180,15 +280,21 @@
     const calCache = state.config?.calibration_cache || {};
     const selectedSet = new Set(state.config.selected_local_outputs || []);
     const physicalRenders = state.hardware.render.filter(d => !d.is_virtual_cable);
-    const key = JSON.stringify(physicalRenders.map(d => [
-      d.id,
-      getDisplayName(d.id, d.name),
-      selectedSet.has(d.id),
-      syncMap[d.id]?.calibrated ?? Boolean(calCache[d.id]),
-      syncMap[d.id]?.measured_acoustic_ms ?? calCache[d.id]?.measured_acoustic_ms,
-      state.config.local_volumes?.[d.id],
-      state.config.local_muted?.[d.id],
-    ]));
+    const spMode = state.spatial?.mode || 'whole_home';
+    const spRoles = state.spatial?.roles || {};
+    const key = JSON.stringify({
+      spMode,
+      list: physicalRenders.map(d => [
+        d.id,
+        getDisplayName(d.id, d.name),
+        selectedSet.has(d.id),
+        spRoles[d.id] || 'FULL',
+        syncMap[d.id]?.calibrated ?? Boolean(calCache[d.id]),
+        syncMap[d.id]?.measured_acoustic_ms ?? calCache[d.id]?.measured_acoustic_ms,
+        state.config.local_volumes?.[d.id],
+        state.config.local_muted?.[d.id],
+      ]),
+    });
     if (key === lastLocalKey) return;
     lastLocalKey = key;
 
@@ -205,6 +311,7 @@
       const badge = sd?.measured_acoustic_ms != null && (syncMap[d.id]?.calibrated || calCache[d.id])
         ? `<span class="tag ok">${Number(sd.measured_acoustic_ms).toFixed(1)} ms</span>`
         : `<span class="tag">未标定</span>`;
+      const roleSel = checked ? renderRoleSelectHtml(d.id, spRoles[d.id]) : '';
       return `
         <div class="flat-row ${checked ? 'selected' : ''}">
           <label class="row-left" style="cursor:pointer">
@@ -215,6 +322,7 @@
             </div>
           </label>
           <div class="row-right">
+            ${roleSel}
             ${badge}
             <input type="range" class="vol-mini" data-id="${escapeHtml(d.id)}" min="0" max="150" value="${vol}" title="音量 ${vol}%" />
           </div>
@@ -226,6 +334,11 @@
       chk.addEventListener('change', async () => {
         const ids = Array.from(box.querySelectorAll('.local-out-check:checked')).map(c => c.dataset.id);
         await postJson('/api/local-outputs', { device_ids: ids });
+      });
+    });
+    box.querySelectorAll('.role-select').forEach(sel => {
+      sel.addEventListener('change', async () => {
+        await postJson('/api/spatial/role', { device_id: sel.dataset.roleId, role: sel.value });
       });
     });
     box.querySelectorAll('.vol-mini').forEach(sl => {
@@ -243,12 +356,18 @@
     el('sidePhones').textContent = String(phones.length);
     const syncMap = Object.fromEntries((state.sync?.devices || []).map(d => [d.device_id, d]));
     const calCache = state.config?.calibration_cache || {};
-    const key = JSON.stringify(phones.map(p => [
-      p.client_id, p.name, p.playing, p.volume, p.muted, p.has_worklet, p.audio_state,
-      syncMap[p.client_id]?.calibrated ?? Boolean(calCache[p.client_id]),
-      syncMap[p.client_id]?.anchor_offset_ms ?? calCache[p.client_id]?.anchor_offset_ms,
-      syncMap[p.client_id]?.health, syncMap[p.client_id]?.live_error_ms,
-    ]));
+    const spMode = state.spatial?.mode || 'whole_home';
+    const spRoles = state.spatial?.roles || {};
+    const key = JSON.stringify({
+      spMode,
+      list: phones.map(p => [
+        p.client_id, p.name, p.playing, p.volume, p.muted, p.has_worklet, p.audio_state,
+        spRoles[p.client_id] || 'FULL',
+        syncMap[p.client_id]?.calibrated ?? Boolean(calCache[p.client_id]),
+        syncMap[p.client_id]?.anchor_offset_ms ?? calCache[p.client_id]?.anchor_offset_ms,
+        syncMap[p.client_id]?.health, syncMap[p.client_id]?.live_error_ms,
+      ]),
+    });
     if (key === lastPhonesKey) return;
     lastPhonesKey = key;
 
@@ -266,6 +385,7 @@
       const calBadge = isCal
         ? `<span class="tag ok" title="已标定声学锚点 ${anchorMs != null ? (anchorMs >= 0 ? '+' : '') + Number(anchorMs).toFixed(1) + 'ms' : ''}">已标定${anchorMs != null ? ' ' + (anchorMs >= 0 ? '+' : '') + Math.round(anchorMs) + 'ms' : ''}</span>`
         : `<span class="tag">未标定</span>`;
+      const roleSel = renderRoleSelectHtml(p.client_id, spRoles[p.client_id]);
       const trackText = sd
         ? `${sd.health} · 误差 ${sd.live_error_ms >= 0 ? '+' : ''}${sd.live_error_ms.toFixed(1)}ms`
         : (p.playing ? '收听中' : '未点开始收听');
@@ -280,12 +400,19 @@
             </div>
           </div>
           <div class="row-right">
+            ${roleSel}
             ${calBadge}
             <input type="range" class="vol-mini phone-vol-mini" data-id="${escapeHtml(p.client_id)}" min="0" max="150" value="${volPct}" title="手机音量 ${volPct}%" />
           </div>
         </div>
       `;
     }).join('');
+
+    box.querySelectorAll('.role-select').forEach(sel => {
+      sel.addEventListener('change', async () => {
+        await postJson('/api/spatial/role', { device_id: sel.dataset.roleId, role: sel.value });
+      });
+    });
 
     box.querySelectorAll('.phone-vol-mini').forEach(sl => {
       sl.addEventListener('pointerdown', () => { draggingControl = true; });
@@ -765,6 +892,7 @@
     else if (state.capture_error) showNotice(`⚠ ${state.capture_error}`, 0);
 
     renderHardwareSelects();
+    renderSpatialPanel();
     renderLocalOutputsOverview();
     renderPhonesOverview();
     renderOverviewMediaAndMasterVolume();
@@ -823,6 +951,27 @@
   el('broadcastBtn').addEventListener('click', async () => {
     if (state?.broadcasting) await postJson('/api/broadcast/stop');
     else await postJson('/api/broadcast/start');
+  });
+
+  // Playback Mode & Spatial Controls
+  el('modeWholeHomeBtn').addEventListener('click', () => postJson('/api/spatial/mode', { mode: 'whole_home' }));
+  el('modeMultiStereoBtn').addEventListener('click', () => postJson('/api/spatial/mode', { mode: 'multi_stereo' }));
+  document.querySelectorAll('.preset-btn').forEach(btn => {
+    btn.addEventListener('click', () => postJson('/api/spatial/preset', { preset: btn.dataset.preset }));
+  });
+  el('swapLrBtn').addEventListener('click', () => postJson('/api/spatial/swap-lr'));
+
+  const crossoverSlider = el('crossoverSlider');
+  crossoverSlider.addEventListener('pointerdown', () => { draggingControl = true; });
+  crossoverSlider.addEventListener('input', () => {
+    el('crossoverVal').textContent = `${crossoverSlider.value} Hz`;
+  });
+  crossoverSlider.addEventListener('change', async () => {
+    draggingControl = false;
+    await postJson('/api/spatial/crossover', { crossover_hz: Number(crossoverSlider.value) });
+  });
+  el('satHpfCheck').addEventListener('change', async (e) => {
+    await postJson('/api/spatial/crossover', { satellite_hpf: e.target.checked });
   });
 
   el('dashMediaPrevBtn').addEventListener('click', () => postJson('/api/media-control', { action: 'prev' }));

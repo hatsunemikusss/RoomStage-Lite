@@ -19,6 +19,14 @@ from syncwave.audio.capture import AudioCaptureEngine
 from syncwave.audio.devices import AudioEndpointInfo, enumerate_audio_devices, find_device_by_id_or_name
 from syncwave.audio.local_outputs import LocalOutputManager
 from syncwave.audio.route_guard import DefaultAudioRouteGuard
+from syncwave.audio.spatial_dsp import (
+    PLAYBACK_MODES,
+    SPATIAL_PRESETS,
+    SPATIAL_ROLES,
+    compute_preset_roles,
+    has_subwoofer,
+    swap_left_right_roles,
+)
 from syncwave.audio.timeline import MasterTimelineRingBuffer
 from syncwave.config import FRAME_SAMPLES, SAMPLE_RATE, SyncWaveConfig
 from syncwave.logging_utils import setup_logging, write_telemetry_record
@@ -289,6 +297,7 @@ class SyncWaveEngine:
                 self.local_outputs.set_volume(dev.id, self.config.local_volumes.get(dev.id, 1.0), True)
         self.mdns.start(self.config.mdns_hostname, self.get_selected_lan_ip(), self.config.https_port)
         self._broadcasting = True
+        await self._sync_all_spatial_targets(notify_phones=True)
         self.config.save()
         await self._broadcast_dashboard_state()
         return {"ok": True, "message": f"已启动同步播放（捕获：{capture_dev.name}）", "route_message": route_msg}
@@ -328,6 +337,7 @@ class SyncWaveEngine:
 
         if self._broadcasting:
             self.local_outputs.sync_devices(selected, self.config.local_volumes)
+        await self._sync_all_spatial_targets(notify_phones=True)
         await self._broadcast_dashboard_state()
         return {"ok": True, "selected": [d.id for d in selected]}
 
@@ -399,6 +409,211 @@ class SyncWaveEngine:
                     pass
         await self._broadcast_dashboard_state()
         return res
+
+    # ---------------- Spatial Playback Mode & Channel Roles ----------------
+
+    def _list_active_spatial_devices(self) -> List[Dict[str, Any]]:
+        devs: List[Dict[str, Any]] = []
+        for d in self._resolve_selected_local_devices():
+            devs.append(
+                {
+                    "device_id": d.id,
+                    "device_name": self.config.device_aliases.get(d.id, d.name),
+                    "device_type": "local",
+                }
+            )
+        for cid, phone in self._phones.items():
+            devs.append(
+                {
+                    "device_id": cid,
+                    "device_name": phone.name,
+                    "device_type": "phone",
+                }
+            )
+        return devs
+
+    def _resolve_spatial_role_map(self, devs: Optional[List[Dict[str, Any]]] = None) -> Dict[str, str]:
+        active = devs if devs is not None else self._list_active_spatial_devices()
+        if not active:
+            return {}
+        if self.config.playback_mode != "multi_stereo":
+            return {d["device_id"]: "FULL" for d in active}
+
+        if self.config.spatial_preset == "auto":
+            computed = compute_preset_roles(active, "auto")
+            self.config.device_roles.update(computed)
+            return computed
+
+        # Preserve saved roles for known devices; auto-assign sensible defaults for newly joined ones
+        roles: Dict[str, str] = {}
+        missing: List[Dict[str, Any]] = []
+        for d in active:
+            r = self.config.device_roles.get(d["device_id"])
+            if r in SPATIAL_ROLES:
+                roles[d["device_id"]] = r
+            else:
+                missing.append(d)
+
+        if missing:
+            if not roles:
+                computed = compute_preset_roles(active, self.config.spatial_preset)
+                roles.update(computed)
+                self.config.device_roles.update(computed)
+            else:
+                # Assign missing devices by alternating L / R (or SUB if 3rd device and no SUB yet)
+                for d in missing:
+                    existing_vals = list(roles.values())
+                    if len(existing_vals) == 1 and existing_vals[0] == "L":
+                        assigned = "R"
+                    elif len(existing_vals) == 1 and existing_vals[0] == "R":
+                        assigned = "L"
+                    elif len(existing_vals) == 2 and "SUB" not in existing_vals and "L" in existing_vals and "R" in existing_vals:
+                        assigned = "SUB"
+                    else:
+                        l_cnt = sum(1 for v in existing_vals if v == "L")
+                        r_cnt = sum(1 for v in existing_vals if v == "R")
+                        assigned = "L" if l_cnt <= r_cnt else "R"
+                    roles[d["device_id"]] = assigned
+                    self.config.device_roles[d["device_id"]] = assigned
+        return roles
+
+    def build_spatial_state(self) -> Dict[str, Any]:
+        devs = self._list_active_spatial_devices()
+        roles = self._resolve_spatial_role_map(devs)
+        mode = self.config.playback_mode if self.config.playback_mode in PLAYBACK_MODES else "whole_home"
+        has_sub = (mode == "multi_stereo") and has_subwoofer(roles.values())
+        return {
+            "mode": mode,
+            "preset": self.config.spatial_preset,
+            "crossover_hz": round(float(self.config.crossover_hz), 1),
+            "satellite_hpf": bool(self.config.satellite_hpf),
+            "has_sub": has_sub,
+            "roles": roles,
+            "active_count": len(devs),
+            "devices": [
+                {
+                    "device_id": d["device_id"],
+                    "device_name": d["device_name"],
+                    "device_type": d["device_type"],
+                    "role": roles.get(d["device_id"], "FULL"),
+                }
+                for d in devs
+            ],
+        }
+
+    def get_phone_spatial_payload(self, client_id: str) -> Dict[str, Any]:
+        sp = self.build_spatial_state()
+        role = sp["roles"].get(client_id, "FULL") if sp["mode"] == "multi_stereo" else "FULL"
+        return {
+            "mode": sp["mode"],
+            "role": role,
+            "hasSub": sp["has_sub"],
+            "crossoverHz": sp["crossover_hz"],
+            "satelliteHpf": sp["satellite_hpf"],
+        }
+
+    async def _sync_all_spatial_targets(self, notify_phones: bool = True) -> Dict[str, Any]:
+        sp = self.build_spatial_state()
+        self.local_outputs.apply_spatial_configs(
+            mode=sp["mode"],
+            role_map=sp["roles"],
+            has_sub=sp["has_sub"],
+            crossover_hz=sp["crossover_hz"],
+            satellite_hpf=sp["satellite_hpf"],
+        )
+        if notify_phones:
+            for cid, phone in list(self._phones.items()):
+                role = sp["roles"].get(cid, "FULL") if sp["mode"] == "multi_stereo" else "FULL"
+                try:
+                    await self._ws_send_json(
+                        phone,
+                        {
+                            "type": "spatial-config",
+                            "mode": sp["mode"],
+                            "role": role,
+                            "hasSub": sp["has_sub"],
+                            "crossoverHz": sp["crossover_hz"],
+                            "satelliteHpf": sp["satellite_hpf"],
+                        },
+                    )
+                except Exception:
+                    pass
+        return sp
+
+    async def set_playback_mode(self, mode: str, preset: Optional[str] = None) -> Dict[str, Any]:
+        if mode not in PLAYBACK_MODES:
+            return {"ok": False, "message": f"不支持的播放模式: {mode}"}
+        self.config.playback_mode = mode
+        if preset in SPATIAL_PRESETS:
+            self.config.spatial_preset = preset
+            if mode == "multi_stereo" and preset != "custom":
+                devs = self._list_active_spatial_devices()
+                computed = compute_preset_roles(devs, preset)
+                self.config.device_roles.update(computed)
+        elif mode == "multi_stereo":
+            # Ensure active devices have a valid assignment immediately on entering multi_stereo
+            devs = self._list_active_spatial_devices()
+            if devs and not any(d["device_id"] in self.config.device_roles for d in devs):
+                self.config.device_roles.update(compute_preset_roles(devs, self.config.spatial_preset))
+        sp = await self._sync_all_spatial_targets(notify_phones=True)
+        self.config.save()
+        await self._broadcast_dashboard_state()
+        logger.info("Playback mode set to %s (preset=%s, roles=%s)", sp["mode"], sp["preset"], sp["roles"])
+        return {"ok": True, "spatial": sp}
+
+    async def apply_spatial_preset(self, preset: str) -> Dict[str, Any]:
+        if preset not in SPATIAL_PRESETS or preset == "custom":
+            return {"ok": False, "message": f"不支持的空间预设: {preset}"}
+        self.config.playback_mode = "multi_stereo"
+        self.config.spatial_preset = preset
+        devs = self._list_active_spatial_devices()
+        computed = compute_preset_roles(devs, preset)
+        self.config.device_roles.update(computed)
+        sp = await self._sync_all_spatial_targets(notify_phones=True)
+        self.config.save()
+        await self._broadcast_dashboard_state()
+        logger.info("Applied spatial preset '%s': %s", preset, sp["roles"])
+        return {"ok": True, "spatial": sp}
+
+    async def set_device_role(self, device_id: str, role: str) -> Dict[str, Any]:
+        clean_role = str(role or "").upper()
+        if clean_role not in SPATIAL_ROLES:
+            return {"ok": False, "message": f"不支持的声道角色: {role}"}
+        self.config.playback_mode = "multi_stereo"
+        self.config.spatial_preset = "custom"
+        self.config.device_roles[device_id] = clean_role
+        sp = await self._sync_all_spatial_targets(notify_phones=True)
+        self.config.save()
+        await self._broadcast_dashboard_state()
+        logger.info("Device %s spatial role -> %s", device_id, clean_role)
+        return {"ok": True, "spatial": sp}
+
+    async def swap_stereo_channels(self) -> Dict[str, Any]:
+        devs = self._list_active_spatial_devices()
+        current = self._resolve_spatial_role_map(devs)
+        swapped = swap_left_right_roles(current)
+        self.config.playback_mode = "multi_stereo"
+        self.config.spatial_preset = "custom"
+        self.config.device_roles.update(swapped)
+        sp = await self._sync_all_spatial_targets(notify_phones=True)
+        self.config.save()
+        await self._broadcast_dashboard_state()
+        logger.info("Swapped stereo L/R channels: %s", sp["roles"])
+        return {"ok": True, "spatial": sp}
+
+    async def set_spatial_crossover(
+        self,
+        crossover_hz: Optional[float] = None,
+        satellite_hpf: Optional[bool] = None,
+    ) -> Dict[str, Any]:
+        if crossover_hz is not None:
+            self.config.crossover_hz = float(max(60.0, min(200.0, crossover_hz)))
+        if satellite_hpf is not None:
+            self.config.satellite_hpf = bool(satellite_hpf)
+        sp = await self._sync_all_spatial_targets(notify_phones=True)
+        self.config.save()
+        await self._broadcast_dashboard_state()
+        return {"ok": True, "spatial": sp}
 
     async def rename_device(self, device_id: str, new_name: str) -> Dict[str, Any]:
         clean = str(new_name or "").strip()[:48]
@@ -922,6 +1137,25 @@ class SyncWaveEngine:
         self.coordinator.register_device(cid, session.name, "phone", cached_cal=cached, manual_trim_ms=trim)
         await self._send_phone_sync_update(session)
         await self._ws_send_json(session, {"type": "volume", "volume": session.volume, "muted": session.muted})
+        # Update local outputs & OTHER connected phones if active device count changed (new phone gets spatial in welcome)
+        sp = self.build_spatial_state()
+        self.local_outputs.apply_spatial_configs(
+            mode=sp["mode"],
+            role_map=sp["roles"],
+            has_sub=sp["has_sub"],
+            crossover_hz=sp["crossover_hz"],
+            satellite_hpf=sp["satellite_hpf"],
+        )
+        for other_cid, other_phone in list(self._phones.items()):
+            if other_cid == cid:
+                continue
+            try:
+                await self._ws_send_json(
+                    other_phone,
+                    {"type": "spatial-config", **self.get_phone_spatial_payload(other_cid)},
+                )
+            except Exception:
+                pass
         await self._broadcast_dashboard_state()
         return session
 
@@ -930,6 +1164,7 @@ class SyncWaveEngine:
         if phone and phone.sender_task:
             phone.sender_task.cancel()
         self.coordinator.unregister_device(client_id)
+        await self._sync_all_spatial_targets(notify_phones=True)
         await self._broadcast_dashboard_state()
 
     async def handle_phone_json(self, phone: PhoneClientSession, msg: Dict[str, Any]) -> None:
@@ -1123,6 +1358,7 @@ class SyncWaveEngine:
             "sync": self.coordinator.snapshot(),
             "calibration": self.calibrator.status.to_dict(),
             "media": self._media_state,
+            "spatial": self.build_spatial_state(),
         }
 
     async def _broadcast_dashboard_state(self) -> None:

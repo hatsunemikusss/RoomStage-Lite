@@ -162,6 +162,7 @@
   let draggingMasterVol = false;
   let lastMasterVolSendPerf = 0;
   let mediaState = { available: false, title: '', artist: '', album: '', app: '', status: 'idle' };
+  let spatialConfig = { mode: 'whole_home', role: 'FULL', hasSub: false, crossoverHz: 120, satelliteHpf: true };
   const errorHistory = [];
   const MAX_ERROR_HISTORY = 42;
   let isCalibrating = false;
@@ -183,6 +184,46 @@
   updateModeBadge();
   if (!isSecure) {
     el('httpsHint').hidden = false;
+  }
+
+  function updateSpatialBadge() {
+    const node = el('spatialRoleBadge');
+    if (!node) return;
+    if (spatialConfig.mode !== 'multi_stereo' || spatialConfig.role === 'FULL') {
+      node.textContent = '全屋立体声';
+      node.className = 'role-badge';
+      return;
+    }
+    const labels = {
+      L: 'L · 左声道',
+      R: 'R · 右声道',
+      SUB: `SUB · 低音 ≤${Math.round(spatialConfig.crossoverHz)}Hz`,
+      C: 'C · 中置人声',
+      SL: 'SL · 左环绕',
+      SR: 'SR · 右环绕',
+    };
+    node.textContent = labels[spatialConfig.role] || spatialConfig.role;
+    node.className = spatialConfig.role === 'SUB' ? 'role-badge sub' : 'role-badge spatial';
+  }
+  updateSpatialBadge();
+
+  function applySpatialConfig(cfg) {
+    if (cfg && typeof cfg === 'object') {
+      spatialConfig = {
+        mode: cfg.mode === 'multi_stereo' ? 'multi_stereo' : 'whole_home',
+        role: typeof cfg.role === 'string' ? cfg.role : 'FULL',
+        hasSub: Boolean(cfg.hasSub),
+        crossoverHz: Number.isFinite(cfg.crossoverHz) ? cfg.crossoverHz : 120,
+        satelliteHpf: typeof cfg.satelliteHpf === 'boolean' ? cfg.satelliteHpf : true,
+      };
+    }
+    updateSpatialBadge();
+    if (workletNode) {
+      workletNode.port.postMessage({ type: 'spatial-config', ...spatialConfig });
+    }
+    if (fallbackPlayer) {
+      fallbackPlayer.setSpatialConfig(spatialConfig);
+    }
   }
 
   function updateHostGainBadge() {
@@ -312,6 +353,7 @@
           }
         };
         workletNode.port.postMessage({ type: 'sync-params', ...syncParams, calibrating: isCalibrating });
+        workletNode.port.postMessage({ type: 'spatial-config', ...spatialConfig });
         pushClockToWorklet(true);
         workletLoaded = true;
       } catch (err) {
@@ -326,6 +368,7 @@
     if (!workletLoaded) {
       fallbackPlayer = new window.SyncWaveFallbackPlayer(audioCtx, gainNode, clock, onProbeStarted);
       fallbackPlayer.setSyncParams(syncParams);
+      fallbackPlayer.setSpatialConfig(spatialConfig);
     }
 
     recordLog(
@@ -723,6 +766,9 @@
           if (msg.mediaState && typeof msg.mediaState === 'object') {
             mediaState = { ...mediaState, ...msg.mediaState };
           }
+          if (msg.spatial && typeof msg.spatial === 'object') {
+            applySpatialConfig(msg.spatial);
+          }
           applyOutputGain();
           renderMediaAndMasterVolume();
           el('listenBtn').disabled = false;
@@ -833,6 +879,11 @@
             mediaState = { ...mediaState, ...msg.media };
             renderMediaAndMasterVolume();
           }
+          break;
+
+        case 'spatial-config':
+          applySpatialConfig(msg);
+          recordLog('INFO', 'spatial-cfg', `mode=${spatialConfig.mode} role=${spatialConfig.role} hasSub=${spatialConfig.hasSub} fc=${spatialConfig.crossoverHz}Hz hpf=${spatialConfig.satelliteHpf}`);
           break;
 
         case 'mic-control':

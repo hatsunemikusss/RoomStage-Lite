@@ -124,6 +124,29 @@ def test_http_routes_and_websocket_phone_protocol(tmp_path: Path):
             mv_msg2 = ws.receive_json()
             assert mv_msg2 == {"type": "master-volume", "volume": 0.85, "muted": True}
 
+            # Test spatial playback mode & role assignment -> pushed over WS to connected phone
+            assert welcome["spatial"]["mode"] == "whole_home"
+            rs_mode = client.post("/api/spatial/mode", json={"mode": "multi_stereo"})
+            assert rs_mode.status_code == 200 and rs_mode.json()["ok"] is True
+            sp_msg1 = ws.receive_json()
+            assert sp_msg1["type"] == "spatial-config" and sp_msg1["mode"] == "multi_stereo"
+
+            rs_role = client.post("/api/spatial/role", json={"device_id": "phone_test_01", "role": "SUB"})
+            assert rs_role.status_code == 200
+            sp_msg2 = ws.receive_json()
+            assert sp_msg2["type"] == "spatial-config" and sp_msg2["role"] == "SUB" and sp_msg2["hasSub"] is True
+
+            rs_xover = client.post("/api/spatial/crossover", json={"crossover_hz": 140.0, "satellite_hpf": False})
+            assert rs_xover.status_code == 200
+            sp_msg3 = ws.receive_json()
+            assert sp_msg3["type"] == "spatial-config" and sp_msg3["crossoverHz"] == 140.0 and sp_msg3["satelliteHpf"] is False
+
+            # Test role swap L <-> R
+            client.post("/api/spatial/role", json={"device_id": "phone_test_01", "role": "L"})
+            assert ws.receive_json()["role"] == "L"
+            client.post("/api/spatial/swap-lr")
+            assert ws.receive_json()["role"] == "R"
+
 
 def test_single_device_client_log_endpoints(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     import json

@@ -81,6 +81,25 @@ class MediaControlRequest(BaseModel):
     action: str
 
 
+class SpatialModeRequest(BaseModel):
+    mode: str
+    preset: Optional[str] = None
+
+
+class SpatialPresetRequest(BaseModel):
+    preset: str
+
+
+class SpatialRoleRequest(BaseModel):
+    device_id: str
+    role: str
+
+
+class SpatialCrossoverRequest(BaseModel):
+    crossover_hz: Optional[float] = None
+    satellite_hpf: Optional[bool] = None
+
+
 class ClientLogUploadRequest(BaseModel):
     token: str
     client_id: str
@@ -176,6 +195,36 @@ def create_app(engine: SyncWaveEngine, allow_dashboard_remote: bool = False) -> 
         if not allow_dashboard_remote and not _is_loopback_client(request):
             raise HTTPException(status_code=403, detail="Forbidden")
         return JSONResponse(await engine.control_media(body.action))
+
+    @app.post("/api/spatial/mode")
+    async def api_spatial_mode(body: SpatialModeRequest, request: Request):
+        if not allow_dashboard_remote and not _is_loopback_client(request):
+            raise HTTPException(status_code=403, detail="Forbidden")
+        return JSONResponse(await engine.set_playback_mode(body.mode, body.preset))
+
+    @app.post("/api/spatial/preset")
+    async def api_spatial_preset(body: SpatialPresetRequest, request: Request):
+        if not allow_dashboard_remote and not _is_loopback_client(request):
+            raise HTTPException(status_code=403, detail="Forbidden")
+        return JSONResponse(await engine.apply_spatial_preset(body.preset))
+
+    @app.post("/api/spatial/role")
+    async def api_spatial_role(body: SpatialRoleRequest, request: Request):
+        if not allow_dashboard_remote and not _is_loopback_client(request):
+            raise HTTPException(status_code=403, detail="Forbidden")
+        return JSONResponse(await engine.set_device_role(body.device_id, body.role))
+
+    @app.post("/api/spatial/swap-lr")
+    async def api_spatial_swap_lr(request: Request):
+        if not allow_dashboard_remote and not _is_loopback_client(request):
+            raise HTTPException(status_code=403, detail="Forbidden")
+        return JSONResponse(await engine.swap_stereo_channels())
+
+    @app.post("/api/spatial/crossover")
+    async def api_spatial_crossover(body: SpatialCrossoverRequest, request: Request):
+        if not allow_dashboard_remote and not _is_loopback_client(request):
+            raise HTTPException(status_code=403, detail="Forbidden")
+        return JSONResponse(await engine.set_spatial_crossover(body.crossover_hz, body.satellite_hpf))
 
     @app.post("/api/device/rename")
     async def api_rename_device(body: RenameDeviceRequest, request: Request):
@@ -378,6 +427,7 @@ def create_app(engine: SyncWaveEngine, allow_dashboard_remote: bool = False) -> 
 
             params = engine.coordinator.get_phone_sync_params(phone.client_id)
             media_state = await engine.refresh_media_state(force_broadcast=False, broadcast=False)
+            spatial_cfg = engine.get_phone_spatial_payload(phone.client_id)
             await websocket.send_json(
                 {
                     "type": "welcome",
@@ -388,6 +438,7 @@ def create_app(engine: SyncWaveEngine, allow_dashboard_remote: bool = False) -> 
                     "masterVolume": engine.config.master_volume,
                     "masterMuted": engine.config.master_muted,
                     "mediaState": media_state,
+                    "spatial": spatial_cfg,
                     **params,
                 }
             )

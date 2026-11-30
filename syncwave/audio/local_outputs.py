@@ -17,6 +17,7 @@ import numpy as np
 
 from syncwave.audio.devices import AudioEndpointInfo
 from syncwave.audio.pa_host import pa_host
+from syncwave.audio.spatial_dsp import SpatialChannelProcessor
 from syncwave.audio.timeline import MasterTimelineRingBuffer
 from syncwave.config import CHANNELS, SAMPLE_RATE
 
@@ -82,6 +83,7 @@ class LocalOutputWorker:
         # optionally muting non-target outputs or overriding target_delay_ms = D_calib.
         self._override_muted: bool = False
         self._override_delay_ms: Optional[float] = None
+        self._spatial = SpatialChannelProcessor(sample_rate=SAMPLE_RATE)
 
     @property
     def is_running(self) -> bool:
@@ -96,6 +98,24 @@ class LocalOutputWorker:
         self.master_volume = float(np.clip(volume, 0.0, 1.5))
         if muted is not None:
             self.master_muted = bool(muted)
+
+    def set_spatial_config(
+        self,
+        *,
+        mode: str,
+        role: str,
+        has_sub: bool,
+        crossover_hz: float,
+        satellite_hpf: bool,
+    ) -> None:
+        self._spatial.configure(
+            mode=mode,
+            role=role,
+            has_sub=has_sub,
+            crossover_hz=crossover_hz,
+            satellite_hpf=satellite_hpf,
+            sample_rate=self._out_sr,
+        )
 
     def set_calibration_override(self, muted: bool, delay_ms: Optional[float]) -> None:
         self._override_muted = bool(muted)
@@ -135,6 +155,14 @@ class LocalOutputWorker:
             dev_info = pa_host.run_locked(lambda pa: pa.get_device_info_by_index(self.device.index))
             self._out_sr = int(round(float(dev_info["defaultSampleRate"])))
             self._out_ch = max(1, min(2, int(dev_info["maxOutputChannels"])))
+            self._spatial.configure(
+                mode=self._spatial._mode,
+                role=self._spatial._role,
+                has_sub=self._spatial._has_sub,
+                crossover_hz=self._spatial._crossover_hz,
+                satellite_hpf=self._spatial._satellite_hpf,
+                sample_rate=self._out_sr,
+            )
             hw_chunk = max(128, int(round(self._out_sr * 0.01)))
 
             self._stream = pa_host.open_stream(
@@ -239,10 +267,11 @@ class LocalOutputWorker:
         if self._override_muted:
             return np.zeros((n_out_frames, CHANNELS), dtype=np.float32)
         if self._override_delay_ms is not None:
-            # Play calibration probe at full calibrated gain even if user lowered volume slightly
+            # Play calibration probe / solo test tone full-range at calibrated gain (bypass spatial DSP)
             return audio
         if self.muted or self.master_muted:
             return np.zeros((n_out_frames, CHANNELS), dtype=np.float32)
+        audio = self._spatial.process(audio)
         eff_gain = self.volume * self.master_volume
         if eff_gain <= 0.001:
             return np.zeros((n_out_frames, CHANNELS), dtype=np.float32)
@@ -264,6 +293,11 @@ class LocalOutputManager:
         self._workers: Dict[str, LocalOutputWorker] = {}
         self._master_volume: float = 1.0
         self._master_muted: bool = False
+        self._spatial_mode: str = "whole_home"
+        self._spatial_roles: Dict[str, str] = {}
+        self._spatial_has_sub: bool = False
+        self._spatial_crossover_hz: float = 120.0
+        self._spatial_satellite_hpf: bool = True
         self._lock = threading.Lock()
 
     def active_device_ids(self) -> List[str]:
@@ -297,11 +331,49 @@ class LocalOutputManager:
                         master_volume=self._master_volume,
                         master_muted=self._master_muted,
                     )
+                    worker.set_spatial_config(
+                        mode=self._spatial_mode,
+                        role=self._spatial_roles.get(dev_id, "FULL"),
+                        has_sub=self._spatial_has_sub,
+                        crossover_hz=self._spatial_crossover_hz,
+                        satellite_hpf=self._spatial_satellite_hpf,
+                    )
                     worker.start()
                     self._workers[dev_id] = worker
                 else:
                     self._workers[dev_id].set_volume(vol)
                     self._workers[dev_id].set_master_volume(self._master_volume, self._master_muted)
+                    self._workers[dev_id].set_spatial_config(
+                        mode=self._spatial_mode,
+                        role=self._spatial_roles.get(dev_id, "FULL"),
+                        has_sub=self._spatial_has_sub,
+                        crossover_hz=self._spatial_crossover_hz,
+                        satellite_hpf=self._spatial_satellite_hpf,
+                    )
+
+    def apply_spatial_configs(
+        self,
+        *,
+        mode: str,
+        role_map: Dict[str, str],
+        has_sub: bool,
+        crossover_hz: float,
+        satellite_hpf: bool,
+    ) -> None:
+        with self._lock:
+            self._spatial_mode = mode
+            self._spatial_roles = dict(role_map)
+            self._spatial_has_sub = bool(has_sub)
+            self._spatial_crossover_hz = float(crossover_hz)
+            self._spatial_satellite_hpf = bool(satellite_hpf)
+            for dev_id, w in self._workers.items():
+                w.set_spatial_config(
+                    mode=self._spatial_mode,
+                    role=self._spatial_roles.get(dev_id, "FULL"),
+                    has_sub=self._spatial_has_sub,
+                    crossover_hz=self._spatial_crossover_hz,
+                    satellite_hpf=self._spatial_satellite_hpf,
+                )
 
     def set_volume(self, device_id: str, volume: float, muted: Optional[bool] = None) -> None:
         with self._lock:
