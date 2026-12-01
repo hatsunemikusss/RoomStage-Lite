@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from syncwave.acoustic.dsp import (
+from roomstage.acoustic.dsp import (
     BurstEstimate,
     aggregate_bursts,
     gcc_phat_delay_ms,

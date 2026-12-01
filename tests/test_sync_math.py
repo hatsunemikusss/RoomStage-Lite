@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from syncwave.sync.clock_filter import RobustClockFilter
-from syncwave.sync.coordinator import SyncCoordinator
+from roomstage.sync.clock_filter import RobustClockFilter
+from roomstage.sync.coordinator import SyncCoordinator
 
 
 def test_clock_filter_rejects_wifi_jitter_spikes_and_tracks_drift():

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
-const { RobustClockFilter, PlayoutRateController } = require('../syncwave/web/client/sync-clock.js');
+const { RobustClockFilter, PlayoutRateController } = require('../roomstage/web/client/sync-clock.js');
 
 // 1. Test JS RobustClockFilter under severe Wi-Fi jitter spikes + 40ppm drift
 {
@@ -62,7 +62,7 @@ const { RobustClockFilter, PlayoutRateController } = require('../syncwave/web/cl
   const pyOut = execFileSync(pyBin, [
     '-c',
     `import base64, json, numpy as np
-from syncwave.audio.adpcm import encode_stereo_adpcm, decode_stereo_adpcm
+from roomstage.audio.adpcm import encode_stereo_adpcm, decode_stereo_adpcm
 t = np.arange(960, dtype=np.float64) / 48000.0
 pcm = np.column_stack((np.round(0.6*np.sin(2*np.pi*440*t)*32767), np.round(0.5*np.cos(2*np.pi*880*t)*32767))).astype(np.int16)
 enc = encode_stereo_adpcm(pcm)
@@ -164,7 +164,7 @@ print(json.dumps({"enc": base64.b64encode(enc).decode(), "decL": dec[:,0].tolist
     process.platform === 'win32' ? '.venv\\Scripts\\python.exe' : '.venv/bin/python',
     [
       '-c',
-      'import json, numpy as np; from scipy.signal import sosfilt; from syncwave.audio.spatial_dsp import make_lr24_sos; ' +
+      'import json, numpy as np; from scipy.signal import sosfilt; from roomstage.audio.spatial_dsp import make_lr24_sos; ' +
       't=np.arange(1024,dtype=np.float64)/48000.0; x=0.5*np.sin(2*np.pi*120*t)+0.3*np.sin(2*np.pi*600*t); ' +
       'lp=sosfilt(make_lr24_sos("lowpass",120.0,48000.0),x); hp=sosfilt(make_lr24_sos("highpass",120.0,48000.0),x); ' +
       'print(json.dumps({"x":x.tolist(),"lp":lp.tolist(),"hp":hp.tolist()}))',

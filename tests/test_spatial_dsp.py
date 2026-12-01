@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from syncwave.audio.spatial_dsp import (
+from roomstage.audio.spatial_dsp import (
     SpatialChannelProcessor,
     compute_preset_roles,
     has_subwoofer,
@@ -119,16 +119,16 @@ def test_smart_presets_and_swap_lr():
 
 
 def test_spatial_test_signals_isolate_channels_and_subwoofer():
-    from syncwave.engine import SyncWaveEngine
+    from roomstage.engine import RoomStageEngine
 
     # Left test clip has zero right energy; right test clip has zero left energy
-    tag_l, clip_l = SyncWaveEngine._build_spatial_test_segment("left")
-    tag_r, clip_r = SyncWaveEngine._build_spatial_test_segment("right")
+    tag_l, clip_l = RoomStageEngine._build_spatial_test_segment("left")
+    tag_r, clip_r = RoomStageEngine._build_spatial_test_segment("right")
     assert tag_l == "L" and float(np.max(np.abs(clip_l[:, 1]))) == 0.0 and float(np.max(np.abs(clip_l[:, 0]))) > 0.2
     assert tag_r == "R" and float(np.max(np.abs(clip_r[:, 0]))) == 0.0 and float(np.max(np.abs(clip_r[:, 1]))) > 0.2
 
     # Bass test clip (60/75Hz) strongly drives SUB while HPF satellite stays >= 12 dB quieter
-    tag_b, clip_b = SyncWaveEngine._build_spatial_test_segment("bass")
+    tag_b, clip_b = RoomStageEngine._build_spatial_test_segment("bass")
     assert tag_b == "SUB"
     sub = SpatialChannelProcessor(sample_rate=48000)
     sub.configure(mode="multi_stereo", role="SUB", has_sub=True, crossover_hz=120.0, satellite_hpf=True)
@@ -139,13 +139,13 @@ def test_spatial_test_signals_isolate_channels_and_subwoofer():
     assert 20.0 * np.log10((sub_rms + 1e-12) / (sat_rms + 1e-12)) > 12.0
 
     # Surround anti-phase test clip cancels completely on C and SUB (L + R == 0)
-    tag_s, clip_s = SyncWaveEngine._build_spatial_test_segment("surround")
+    tag_s, clip_s = RoomStageEngine._build_spatial_test_segment("surround")
     assert tag_s == "SL_SR"
     assert float(np.max(np.abs(clip_s[:, 0] + clip_s[:, 1]))) < 1e-6
 
     # Band-limited pink noise for L/R loudness matching must have identical RMS & zero crosstalk
-    _, p_l = SyncWaveEngine._build_spatial_test_segment("pink_left")
-    _, p_r = SyncWaveEngine._build_spatial_test_segment("pink_right")
+    _, p_l = RoomStageEngine._build_spatial_test_segment("pink_left")
+    _, p_r = RoomStageEngine._build_spatial_test_segment("pink_right")
     rms_pl = float(np.sqrt(np.mean(p_l[:, 0] ** 2)))
     rms_pr = float(np.sqrt(np.mean(p_r[:, 1] ** 2)))
     assert abs(rms_pl - rms_pr) < 1e-6 and rms_pl > 0.15

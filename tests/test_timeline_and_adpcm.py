@@ -2,9 +2,9 @@
 
 import numpy as np
 
-from syncwave.audio.adpcm import decode_stereo_adpcm, encode_stereo_adpcm
-from syncwave.audio.timeline import MasterTimelineRingBuffer
-from syncwave.network.protocol import (
+from roomstage.audio.adpcm import decode_stereo_adpcm, encode_stereo_adpcm
+from roomstage.audio.timeline import MasterTimelineRingBuffer
+from roomstage.network.protocol import (
     CODEC_ADPCM,
     CODEC_PCM16,
     FRAME_TYPE_CALIBRATION,

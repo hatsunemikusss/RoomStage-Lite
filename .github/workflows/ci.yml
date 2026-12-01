@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Python dependencies
+        run: |
+          python -m venv .venv
+          .\.venv\Scripts\python.exe -m pip install --upgrade pip
+          .\.venv\Scripts\pip.exe install -r requirements.txt
+
+      - name: Check frontend JavaScript syntax and DOM IDs
+        shell: pwsh
+        run: |
+          $jsFiles = @(
+            'roomstage/web/client/client.js',
+            'roomstage/web/client/audio-worklet.js',
+            'roomstage/web/client/fallback-player.js',
+            'roomstage/web/client/sync-clock.js',
+            'roomstage/web/dashboard/dashboard.js'
+          )
+          foreach ($f in $jsFiles) {
+            node --check $f
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          @'
+          import re, pathlib
+          for html_p, js_p in [
+              ('roomstage/web/dashboard/index.html', 'roomstage/web/dashboard/dashboard.js'),
+              ('roomstage/web/client/index.html', 'roomstage/web/client/client.js'),
+          ]:
+              html = pathlib.Path(html_p).read_text(encoding='utf-8')
+              js = pathlib.Path(js_p).read_text(encoding='utf-8')
+              ids = set(re.findall(r'id="([^"]+)"', html))
+              refs = set(re.findall(r"\bel\('([^']+)'\)", js))
+              missing = sorted(refs - ids)
+              assert not missing, f'Missing IDs in {html_p}: {missing}'
+          print('DOM_IDS_OK')
+          '@ | .\.venv\Scripts\python.exe -
+
+      - name: Run Python test suite
+        run: .\.venv\Scripts\python.exe -m pytest -v tests/
+
+      - name: Run JS sync & LR24 parity tests
+        run: node tests/test_js_sync.mjs

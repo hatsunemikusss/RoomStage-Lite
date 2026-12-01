@@ -1,14 +1,16 @@
-"""SyncWave entry point."""
+"""RoomStage Lite (全屋声场青春版) entry point."""
 
 from __future__ import annotations
 
 import argparse
+import multiprocessing
 
-from syncwave.desktop.app import run_desktop_app
+from roomstage.desktop.app import run_desktop_app
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="SyncWave 多设备声学同步与实时网络校验软件")
+    multiprocessing.freeze_support()
+    parser = argparse.ArgumentParser(description="RoomStage Lite（全屋声场青春版）— 多设备声学同步与空间声场")
     parser.add_argument(
         "--browser",
         action="store_true",

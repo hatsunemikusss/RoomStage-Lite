@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>RoomStage Lite · 全屋声场青春版</title>
+  <link rel="stylesheet" href="/client/style.css" />
+</head>
+<body>
+  <main class="shell">
+    <header class="frame head-frame">
+      <div class="brand-row">
+        <div class="brand-left">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <div>
+            <h1>ROOMSTAGE LITE</h1>
+            <div class="sub-line"><span id="deviceTag">RECEIVER</span> · <span id="hostGainBadge">主机增益 100%</span></div>
+          </div>
+        </div>
+        <div class="brand-right">
+          <span id="modeBadge" class="tag">检测中…</span>
+          <span id="spatialRoleBadge" class="role-badge">全屋立体声</span>
+        </div>
+      </div>
+
+      <div class="status-bar">
+        <span id="statusDot" class="dot"></span>
+        <div class="status-copy">
+          <div id="statusTitle" class="status-title">正在连接主机…</div>
+          <div id="statusDesc" class="status-desc">请保持与电脑在同一局域网 Wi-Fi</div>
+        </div>
+      </div>
+    </header>
+
+    <div id="httpsHint" class="notice warn" hidden>
+      当前为 HTTP 兼容模式（不支持手机麦克风）。如需解锁 <b>AudioWorklet</b> 与手机参考麦，请扫描桌面端的 <b>HTTPS</b> 二维码。
+    </div>
+    <div id="calibBanner" class="notice signal" hidden>正在执行声学对齐脉冲…</div>
+    <div id="micBanner" class="notice dark" hidden>● 本机正作为声学对齐参考麦克风收音中，请保持安静…</div>
+
+    <section class="frame action-frame">
+      <button id="listenBtn" class="transport-btn" disabled>开始收听</button>
+      <details class="adv-box">
+        <summary>高级音频选项</summary>
+        <label class="swiss-check">
+          <input id="bgKeepAlive" type="checkbox" />
+          <span>后台保活兼容路由（iOS/Android 切后台用；会增加缓冲，切换后请重新校准）</span>
+        </label>
+      </details>
+    </section>
+
+    <section class="frame media-frame">
+      <div class="frame-head frame-head-row">
+        <span class="k-head">NOW PLAYING · 曲目与全局音量</span>
+        <span id="mediaAppBadge" class="media-app-tag">待机</span>
+      </div>
+      <div class="media-body">
+        <div class="track-info">
+          <div id="mediaTitle" class="track-title">等待主机播放媒体</div>
+          <div id="mediaArtist" class="track-sub">支持控制电脑正在播放的音乐与视频</div>
+        </div>
+        <div class="media-controls">
+          <button id="mediaPrevBtn" type="button" class="swiss-btn media-btn" disabled>
+            <svg class="m-ico" viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="2" width="1.6" height="8" fill="currentColor"/><polygon points="10.5,2 4.2,6 10.5,10" fill="currentColor"/></svg>
+            <span>上一首</span>
+          </button>
+          <button id="mediaPlayPauseBtn" type="button" class="swiss-btn solid media-btn" disabled>
+            <svg class="m-ico" viewBox="0 0 12 12" aria-hidden="true"><polygon points="2.5,1.8 10.5,6 2.5,10.2" fill="currentColor"/></svg>
+            <span>播放 / 暂停</span>
+          </button>
+          <button id="mediaNextBtn" type="button" class="swiss-btn media-btn" disabled>
+            <span>下一首</span>
+            <svg class="m-ico" viewBox="0 0 12 12" aria-hidden="true"><polygon points="1.5,2 7.8,6 1.5,10" fill="currentColor"/><rect x="8.9" y="2" width="1.6" height="8" fill="currentColor"/></svg>
+          </button>
+        </div>
+        <div class="master-vol-row">
+          <button id="masterMuteBtn" type="button" class="mute-pill" disabled>全局音量</button>
+          <input id="masterVolSlider" class="swiss-range" type="range" min="0" max="150" step="1" value="100" disabled />
+          <span id="masterVolVal" class="vol-val">100%</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="frame metrics-frame">
+      <div class="frame-head">
+        <span class="k-head">LIVE TELEMETRY · 实时声学与误差曲线</span>
+      </div>
+      <div class="metric-grid two-only">
+        <div class="cell"><span class="k">共同目标 TARGET</span><strong id="metricTarget">—</strong></div>
+        <div class="cell"><span class="k">声学锚点 Δ</span><strong id="metricAnchor">—</strong></div>
+      </div>
+      <div class="spark-section">
+        <div class="spark-head">
+          <span class="k">误差曲线 ERROR TRACE (±25ms)</span>
+          <strong id="metricErrorInline" class="spark-val">+0.0 ms</strong>
+        </div>
+        <svg id="errorSparkline" class="spark-svg" viewBox="0 0 320 56" preserveAspectRatio="none" aria-label="同步误差曲线"></svg>
+      </div>
+    </section>
+
+    <details class="frame log-frame">
+      <summary class="frame-head frame-head-row log-summary">
+        <span class="k-head log-summary-title">DEVICE LOG · 单设备诊断日志</span>
+        <span id="logCountBadge" class="log-count">0 条</span>
+      </summary>
+      <div class="log-body">
+        <div class="log-actions">
+          <button id="exportLogBtn" type="button" class="swiss-btn solid">导出本机日志</button>
+          <button id="uploadLogBtn" type="button" class="swiss-btn">传到电脑目录</button>
+        </div>
+        <div class="log-meta-row">
+          <span class="log-tip">导出包含本机事件与主机侧本设备遥测</span>
+          <button id="clearLogsBtn" type="button" class="link-btn">清空缓存</button>
+        </div>
+        <div id="logActionStatus" class="log-status" hidden></div>
+      </div>
+    </details>
+
+    <footer class="foot">
+      <span>ROOMSTAGE LITE · LAN DIRECT · ZERO CLOUD</span>
+    </footer>
+  </main>
+
+  <script src="/client/sync-clock.js"></script>
+  <script src="/client/fallback-player.js"></script>
+  <script src="/client/client.js"></script>
+</body>
+</html>

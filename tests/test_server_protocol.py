@@ -6,16 +6,16 @@ import pytest
 from cryptography import x509
 from fastapi.testclient import TestClient
 
-from syncwave.config import SyncWaveConfig
-from syncwave.engine import SyncWaveEngine
-from syncwave.network.server import create_app
-from syncwave.network.tls import ensure_lan_certificates
+from roomstage.config import RoomStageConfig
+from roomstage.engine import RoomStageEngine
+from roomstage.network.server import create_app
+from roomstage.network.tls import ensure_lan_certificates
 
 
 def test_tls_certificate_generation_contains_lan_san(tmp_path: Path):
     ca_crt, srv_crt, srv_key = ensure_lan_certificates(
         lan_ips=["192.168.1.88"],
-        mdns_hostname="syncwave-test",
+        mdns_hostname="roomstage-test",
         cert_dir=tmp_path,
     )
     assert ca_crt.exists() and srv_crt.exists() and srv_key.exists()
@@ -24,14 +24,14 @@ def test_tls_certificate_generation_contains_lan_san(tmp_path: Path):
     san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
     dns_names = san.get_values_for_type(x509.DNSName)
     ip_addrs = [str(ip) for ip in san.get_values_for_type(x509.IPAddress)]
-    assert "syncwave-test.local" in dns_names
+    assert "roomstage-test.local" in dns_names
     assert "192.168.1.88" in ip_addrs
     assert "127.0.0.1" in ip_addrs
 
 
 def test_http_routes_and_websocket_phone_protocol(tmp_path: Path):
-    cfg = SyncWaveConfig(join_token="a" * 64)
-    engine = SyncWaveEngine(config=cfg)
+    cfg = RoomStageConfig(join_token="a" * 64)
+    engine = RoomStageEngine(config=cfg)
     engine.ca_cert_path, engine.server_cert_path, engine.server_key_path = ensure_lan_certificates(
         ["127.0.0.1"], cert_dir=tmp_path
     )
@@ -159,7 +159,7 @@ def test_http_routes_and_websocket_phone_protocol(tmp_path: Path):
 
 def test_single_device_client_log_endpoints(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     import json
-    from syncwave import logging_utils
+    from roomstage import logging_utils
 
     monkeypatch.setattr(logging_utils, "get_app_data_dir", lambda: tmp_path)
     tel_path = logging_utils.get_telemetry_log_path()
@@ -182,8 +182,8 @@ def test_single_device_client_log_endpoints(tmp_path: Path, monkeypatch: pytest.
         encoding="utf-8",
     )
 
-    cfg = SyncWaveConfig(join_token="b" * 64)
-    engine = SyncWaveEngine(config=cfg)
+    cfg = RoomStageConfig(join_token="b" * 64)
+    engine = RoomStageEngine(config=cfg)
     app = create_app(engine, allow_dashboard_remote=True)
 
     with TestClient(app) as client:
@@ -206,7 +206,7 @@ def test_single_device_client_log_endpoints(tmp_path: Path, monkeypatch: pytest.
                 "token": cfg.join_token,
                 "client_id": "phone_aaa",
                 "device_name": "iPhone 16 Pro",
-                "content": "SYNCWAVE SINGLE-DEVICE DIAGNOSTIC LOG\nerr=+1.25ms\n",
+                "content": "ROOMSTAGE LITE SINGLE-DEVICE DIAGNOSTIC LOG\nerr=+1.25ms\n",
             },
         )
         assert up.status_code == 200
@@ -221,7 +221,7 @@ def test_session_log_overwrite_and_save_as_formats(tmp_path: Path, monkeypatch: 
     import json
     import logging
     import zipfile
-    from syncwave import logging_utils
+    from roomstage import logging_utils
 
     monkeypatch.setattr(logging_utils, "get_app_data_dir", lambda: tmp_path)
     app_log = logging_utils.get_app_log_path()
@@ -233,7 +233,7 @@ def test_session_log_overwrite_and_save_as_formats(tmp_path: Path, monkeypatch: 
     logging_utils._INITIALIZED = False
     try:
         logging_utils.setup_logging(logging.INFO, overwrite=True)
-        logging.getLogger("syncwave.test_overwrite").info("NEW_SESSION_ENTRY")
+        logging.getLogger("roomstage.test_overwrite").info("NEW_SESSION_ENTRY")
         logging_utils.write_telemetry_record({"new_session": True})
         logging_utils.flush_logging()
 
@@ -244,8 +244,8 @@ def test_session_log_overwrite_and_save_as_formats(tmp_path: Path, monkeypatch: 
         assert '"old": true' not in tel_text
         assert '"new_session": true' in tel_text
 
-        cfg = SyncWaveConfig(join_token="c" * 64)
-        engine = SyncWaveEngine(config=cfg)
+        cfg = RoomStageConfig(join_token="c" * 64)
+        engine = RoomStageEngine(config=cfg)
         app = create_app(engine, allow_dashboard_remote=True)
 
         with TestClient(app) as client:
@@ -278,7 +278,7 @@ def test_session_log_overwrite_and_save_as_formats(tmp_path: Path, monkeypatch: 
             assert r_zip.status_code == 200 and r_zip.json()["ok"] is True
             with zipfile.ZipFile(out_zip, "r") as zf:
                 names = set(zf.namelist())
-                assert {"syncwave.log", "sync-telemetry.jsonl", "diagnostics.json"} <= names
+                assert {"roomstage.log", "roomstage-telemetry.jsonl", "diagnostics.json"} <= names
 
             out_json = tmp_path / "export" / "saved.json"
             engine.save_dialog_callback = lambda _name: str(out_json)
@@ -287,7 +287,7 @@ def test_session_log_overwrite_and_save_as_formats(tmp_path: Path, monkeypatch: 
             parsed = json.loads(out_json.read_text(encoding="utf-8"))
             assert any("NEW_SESSION_ENTRY" in line for line in parsed["app_log"])
     finally:
-        for logger_name in ("", "syncwave.telemetry"):
+        for logger_name in ("", "roomstage.telemetry"):
             lg = logging.getLogger(logger_name)
             for h in list(lg.handlers):
                 if getattr(h, "baseFilename", "").startswith(str(tmp_path)):

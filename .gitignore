@@ -33,12 +33,15 @@ htmlcov/
 .mypy_cache/
 .ruff_cache/
 
-# Runtime data, logs & local TLS certificates
+# Runtime data, logs, binaries & local TLS certificates
 *.log
 *.jsonl
 *.crt
 *.key
 *.pem
+*.exe
+*.zip
+*.sha256
 config.json
 .env
 .env.*
