@@ -44,6 +44,8 @@ from roomstage.sync.coordinator import SyncCoordinator
 
 logger = logging.getLogger(__name__)
 
+VBCABLE_DOWNLOAD_URL = "https://vb-audio.com/Cable/"
+
 
 @dataclass
 class PhoneClientSession:
@@ -214,12 +216,19 @@ class RoomStageEngine:
             self.config.preferred_capture_device = self._devices_cache["capture"][0].id
         return self.get_hardware_snapshot()
 
+    def is_vbcable_installed(self) -> bool:
+        return any(d.is_virtual_cable for d in self._devices_cache["render"]) or any(
+            d.is_virtual_cable for d in self._devices_cache["capture"]
+        )
+
     def get_hardware_snapshot(self) -> Dict[str, Any]:
         return {
             "render": [d.to_dict() for d in self._devices_cache["render"]],
             "capture": [d.to_dict() for d in self._devices_cache["capture"]],
             "microphones": [d.to_dict() for d in self._devices_cache["microphones"]],
             "lan_interfaces": [i.to_dict() for i in self._lan_interfaces],
+            "vbcable_installed": self.is_vbcable_installed(),
+            "vbcable_download_url": VBCABLE_DOWNLOAD_URL,
         }
 
     def get_selected_lan_ip(self) -> str:
@@ -264,11 +273,14 @@ class RoomStageEngine:
         self.refresh_hardware()
         route_msg = ""
         if self.config.auto_route_vbcable:
-            ok, msg = self.route_guard.switch_to_vbcable()
-            route_msg = msg
-            if ok:
-                # Re-enumerate briefly so capture indices remain consistent
-                self.refresh_hardware()
+            if self.is_vbcable_installed():
+                ok, msg = self.route_guard.switch_to_vbcable()
+                route_msg = msg
+                if ok:
+                    # Re-enumerate briefly so capture indices remain consistent
+                    self.refresh_hardware()
+            else:
+                route_msg = "未检测到 VB-CABLE 虚拟声卡，已回退至普通本机回环捕获（推荐安装 VB-Audio Virtual Cable 以消除本机双重回声）"
         self._route_message = route_msg
 
         capture_dev = find_device_by_id_or_name(self._devices_cache["capture"], self.config.preferred_capture_device)

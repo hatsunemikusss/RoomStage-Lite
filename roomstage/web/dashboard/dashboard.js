@@ -15,6 +15,21 @@
   let lastManagePhonesKey = '';
   let lastCalibCardsKey = '';
   let noticeTimer = null;
+  let vbcableDismissed = false;
+
+  async function openVbcableDownloadPage() {
+    const fallbackUrl = state?.hardware?.vbcable_download_url || 'https://vb-audio.com/Cable/';
+    try {
+      const res = await postJson('/api/open-vbcable-page');
+      if (res && res.ok) {
+        showNotice(`已在系统浏览器打开 VB-CABLE 官网（${res.url || fallbackUrl}），安装完成后点击「已安装 · 重新检测」即可。`, 6500);
+        return;
+      }
+    } catch (_) {
+      // Fallback to window.open below
+    }
+    window.open(fallbackUrl, '_blank', 'noopener');
+  }
 
   async function postJson(url, body = {}) {
     const res = await fetch(url, {
@@ -983,8 +998,23 @@
     el('stepSyncVal').textContent = state.broadcasting ? `${state.sync.common_target_ms}ms LIVE` : '待机';
     el('stepSync').classList.toggle('live', state.broadcasting);
 
-    el('heroRouteState').textContent = state.route_switched ? 'VB-CABLE 已隔离' : (state.broadcasting ? '回环运行中' : '就绪待机');
-    el('heroRouteSub').textContent = state.route_message || state.capture_status || '自动接管与崩溃恢复已就绪';
+    const vbcableInstalled = state.hardware?.vbcable_installed !== false;
+    const vbcBanner = el('vbcableBanner');
+    if (vbcBanner) {
+      if (vbcableInstalled) vbcableDismissed = false;
+      vbcBanner.hidden = vbcableInstalled || vbcableDismissed;
+    }
+
+    const routeStateEl = el('heroRouteState');
+    if (!vbcableInstalled) {
+      routeStateEl.textContent = state.broadcasting ? '回环运行中（无虚拟声卡）' : '未安装 VB-CABLE';
+      routeStateEl.classList.add('warn-text');
+      el('heroRouteSub').textContent = state.route_message || '推荐安装免费 VB-Audio Virtual Cable，避免电脑扬声器与手机出现双重回声';
+    } else {
+      routeStateEl.textContent = state.route_switched ? 'VB-CABLE 已隔离' : (state.broadcasting ? '回环运行中' : 'VB-CABLE 就绪');
+      routeStateEl.classList.remove('warn-text');
+      el('heroRouteSub').textContent = state.route_message || state.capture_status || 'VB-CABLE 自动接管与崩溃恢复已就绪';
+    }
 
     const rms = state.capture_rms || 0;
     const pct = Math.min(100, Math.round(rms * 420));
@@ -993,7 +1023,17 @@
 
     el('autoRouteCheck').checked = Boolean(state.config.auto_route_vbcable);
     el('codecSelect').value = state.config.codec || 'pcm16';
-    el('routeStatus').textContent = state.route_message || '';
+    const routeStatusEl = el('routeStatus');
+    if (!vbcableInstalled && !state.route_message) {
+      if (routeStatusEl.dataset.mode !== 'missing-vbcable') {
+        routeStatusEl.dataset.mode = 'missing-vbcable';
+        routeStatusEl.innerHTML = '未检测到 VB-Audio Virtual Cable，当前将使用普通回环捕获。<button type="button" class="inline-action-link" id="inlineVbcableLink">前往官网安装 ↗</button>';
+        el('inlineVbcableLink')?.addEventListener('click', openVbcableDownloadPage);
+      }
+    } else {
+      routeStatusEl.dataset.mode = 'normal';
+      routeStatusEl.textContent = state.route_message || '';
+    }
 
     if (state.recovered_notice) showNotice(state.recovered_notice, 8000);
     else if (state.capture_error) showNotice(`⚠ ${state.capture_error}`, 0);
@@ -1274,6 +1314,31 @@
       btn.disabled = false;
       btn.textContent = '保存日志…';
     }
+  });
+
+  el('openVbcableBtn')?.addEventListener('click', openVbcableDownloadPage);
+  el('recheckVbcableBtn')?.addEventListener('click', async () => {
+    const btn = el('recheckVbcableBtn');
+    btn.disabled = true;
+    btn.textContent = '检测中…';
+    try {
+      const nextState = await postJson('/api/refresh');
+      state = nextState;
+      lastHwKey = '';
+      renderAll();
+      if (state.hardware?.vbcable_installed) {
+        showNotice('✓ 已检测到 VB-Audio Virtual Cable，音频路由隔离已就绪！', 5000);
+      } else {
+        showNotice('仍未检测到 VB-Audio Virtual Cable。若刚安装完成，请重启 Windows 音频服务或重新打开本软件后再试。', 6500);
+      }
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '已安装 · 重新检测';
+    }
+  });
+  el('dismissVbcableBtn')?.addEventListener('click', () => {
+    vbcableDismissed = true;
+    if (el('vbcableBanner')) el('vbcableBanner').hidden = true;
   });
 
   function connectDashboardWs() {

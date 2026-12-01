@@ -270,6 +270,80 @@ html, body {
 }
 .toast-close:hover { opacity: 1; }
 
+/* ---------- VB-CABLE Install Recommendation Banner ---------- */
+.vbcable-banner[hidden] { display: none; }
+.vbcable-banner {
+  background: #fff8f5;
+  border-bottom: 1px solid var(--rule-strong);
+  border-left: 4px solid var(--vermilion);
+  padding: 11px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-shrink: 0;
+}
+.vbcable-copy {
+  min-width: 0;
+  flex: 1;
+}
+.vbcable-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink);
+}
+.vbcable-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  background: var(--vermilion);
+  color: #ffffff;
+  padding: 2px 6px;
+}
+.vbcable-desc {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--ink-2);
+  line-height: 1.45;
+}
+.vbcable-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.vbcable-dismiss {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--ink-2);
+  font-size: 18px;
+  line-height: 1;
+  width: 28px;
+  height: 28px;
+  cursor: pointer;
+}
+.vbcable-dismiss:hover {
+  border-color: var(--rule-strong);
+  color: var(--ink);
+}
+.kpi-status.warn-text {
+  color: var(--vermilion);
+}
+.inline-action-link {
+  background: none;
+  border: none;
+  padding: 0;
+  margin-left: 6px;
+  color: var(--vermilion);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 /* ---------- Tabs & Typography ---------- */
 .tab-panel {
   display: none;

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import webbrowser
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -13,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from roomstage.config import FRAME_MS, SAMPLE_RATE
-from roomstage.engine import RoomStageEngine
+from roomstage.engine import VBCABLE_DOWNLOAD_URL, RoomStageEngine
 from roomstage.logging_utils import (
     build_session_log_text,
     get_app_log_path,
@@ -162,6 +163,16 @@ def create_app(engine: RoomStageEngine, allow_dashboard_remote: bool = False) ->
             raise HTTPException(status_code=403, detail="Forbidden")
         engine.refresh_hardware()
         return JSONResponse(engine.build_dashboard_state())
+
+    @app.post("/api/open-vbcable-page")
+    async def api_open_vbcable_page(request: Request):
+        if not allow_dashboard_remote and not _is_loopback_client(request):
+            raise HTTPException(status_code=403, detail="Forbidden")
+        try:
+            opened = bool(webbrowser.open(VBCABLE_DOWNLOAD_URL))
+        except Exception:
+            opened = False
+        return JSONResponse({"ok": opened, "url": VBCABLE_DOWNLOAD_URL})
 
     @app.post("/api/broadcast/start")
     async def api_start(request: Request):

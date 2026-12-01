@@ -294,3 +294,62 @@ def test_session_log_overwrite_and_save_as_formats(tmp_path: Path, monkeypatch: 
                     h.close()
                     lg.removeHandler(h)
         logging_utils._INITIALIZED = False
+
+
+def test_vbcable_detection_and_download_endpoint(monkeypatch):
+    from roomstage.audio.devices import AudioEndpointInfo
+    from roomstage.config import RoomStageConfig
+    from roomstage.engine import VBCABLE_DOWNLOAD_URL, RoomStageEngine
+    from roomstage.network import server as server_mod
+    from roomstage.network.server import create_app
+
+    cfg = RoomStageConfig(join_token="d" * 64)
+    engine = RoomStageEngine(config=cfg)
+    engine._devices_cache = {
+        "render": [
+            AudioEndpointInfo(
+                id="render_spk",
+                index=1,
+                name="Speakers (Realtek Audio)",
+                kind="render",
+                channels=2,
+                default_sample_rate=48000,
+                is_default=True,
+                is_virtual_cable=False,
+            )
+        ],
+        "capture": [],
+        "microphones": [],
+    }
+    assert engine.is_vbcable_installed() is False
+
+    app = create_app(engine, allow_dashboard_remote=True)
+    opened_urls = []
+    monkeypatch.setattr(server_mod.webbrowser, "open", lambda url: opened_urls.append(url) or True)
+
+    with TestClient(app) as client:
+        st1 = client.get("/api/state").json()
+        assert st1["hardware"]["vbcable_installed"] is False
+        assert st1["hardware"]["vbcable_download_url"] == VBCABLE_DOWNLOAD_URL
+
+        r_open = client.post("/api/open-vbcable-page")
+        assert r_open.status_code == 200
+        assert r_open.json() == {"ok": True, "url": VBCABLE_DOWNLOAD_URL}
+        assert opened_urls == [VBCABLE_DOWNLOAD_URL]
+
+        # Simulate VB-CABLE now installed
+        engine._devices_cache["render"].append(
+            AudioEndpointInfo(
+                id="render_vbc",
+                index=2,
+                name="CABLE Input (VB-Audio Virtual Cable)",
+                kind="render",
+                channels=2,
+                default_sample_rate=48000,
+                is_default=False,
+                is_virtual_cable=True,
+            )
+        )
+        assert engine.is_vbcable_installed() is True
+        st2 = client.get("/api/state").json()
+        assert st2["hardware"]["vbcable_installed"] is True

@@ -98,6 +98,22 @@
         <button id="noticeClose" class="toast-close" aria-label="关闭提示">×</button>
       </div>
 
+      <!-- VB-CABLE Missing Recommendation Banner -->
+      <div id="vbcableBanner" class="vbcable-banner" role="alert" hidden>
+        <div class="vbcable-copy">
+          <div class="vbcable-title">
+            <span class="vbcable-badge">RECOMMENDED</span>
+            <strong>未检测到免费虚拟声卡 VB-Audio Virtual Cable</strong>
+          </div>
+          <p class="vbcable-desc">安装 VB-CABLE 后，软件可在播放时自动隔离 Windows 默认输出，避免电脑本机扬声器与手机/蓝牙音箱之间出现双重回声，并解锁多本机设备独立延迟同步（安装后点击右侧「重新检测」即可生效）。</p>
+        </div>
+        <div class="vbcable-actions">
+          <button id="openVbcableBtn" type="button" class="btn small primary">前往官网下载 VB-CABLE ↗</button>
+          <button id="recheckVbcableBtn" type="button" class="btn small outline">已安装 · 重新检测</button>
+          <button id="dismissVbcableBtn" type="button" class="vbcable-dismiss" title="本次会话暂不提醒" aria-label="本次会话暂不提醒">×</button>
+        </div>
+      </div>
+
       <!-- TAB 01: Overview -->
       <section id="tab-overview" class="tab-panel active">
         <!-- Hero Metric Grid -->
