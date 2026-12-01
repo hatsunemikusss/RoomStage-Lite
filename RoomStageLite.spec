@@ -39,7 +39,7 @@ hiddenimports = [
 ]
 
 # Collect packages that carry native DLLs or dynamic plugin modules on Windows
-for pkg in ("webview", "pyaudiowpatch", "winrt"):
+for pkg in ("webview", "pythonnet", "clr_loader", "pyaudiowpatch", "winrt"):
     try:
         d, b, h = collect_all(pkg)
         datas += d

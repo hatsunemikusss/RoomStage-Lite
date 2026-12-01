@@ -4,19 +4,77 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import sys
 import threading
 import time
 import webbrowser
+from pathlib import Path
 from typing import Optional
 
 import uvicorn
 from PIL import Image, ImageDraw
 
+from roomstage.config import get_app_data_dir
 from roomstage.engine import RoomStageEngine
 from roomstage.logging_utils import setup_logging
 from roomstage.network.server import create_app
 
 logger = logging.getLogger(__name__)
+
+_DOTNET_REMOTE_SOURCES_CONFIG = (
+    '<?xml version="1.0" encoding="utf-8"?>\n'
+    "<configuration>\n"
+    "  <runtime>\n"
+    '    <loadFromRemoteSources enabled="true" />\n'
+    "  </runtime>\n"
+    "</configuration>\n"
+)
+
+
+def _prepare_windows_clr_runtime() -> None:
+    """Prevent Windows Mark-of-the-Web (Zone.Identifier) from blocking bundled .NET / WebView2 DLLs."""
+    if sys.platform != "win32":
+        return
+
+    # 1. Best-effort strip of Zone.Identifier NTFS ADS on bundled assemblies
+    base_dir = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
+    for sub in ("pythonnet", "clr_loader", "webview"):
+        target = base_dir / sub
+        if not target.exists():
+            continue
+        for dll in target.rglob("*.dll"):
+            ads = f"{dll}:Zone.Identifier"
+            try:
+                if os.path.exists(ads):
+                    os.remove(ads)
+            except OSError:
+                pass
+
+    # 2. Pre-load pythonnet with <loadFromRemoteSources enabled="true"/> so even read-only
+    #    extracted directories load Python.Runtime.dll and Microsoft.Web.WebView2.*.dll cleanly.
+    cfg_path: Optional[Path] = None
+    if getattr(sys, "frozen", False):
+        exe_cfg = Path(sys.executable).with_name(f"{Path(sys.executable).name}.config")
+        if exe_cfg.exists():
+            cfg_path = exe_cfg
+    if cfg_path is None:
+        candidate = get_app_data_dir() / "clr_remote_sources.config"
+        try:
+            if not candidate.exists():
+                candidate.write_text(_DOTNET_REMOTE_SOURCES_CONFIG, encoding="utf-8")
+            cfg_path = candidate
+        except OSError:
+            cfg_path = None
+
+    if cfg_path is not None:
+        try:
+            import clr_loader
+            import pythonnet
+
+            pythonnet.load(clr_loader.get_netfx(config_file=cfg_path))
+        except Exception as exc:
+            logger.debug("Pre-loading pythonnet with loadFromRemoteSources failed: %s", exc)
 
 
 def _create_tray_icon_image() -> Image.Image:
@@ -140,20 +198,54 @@ def run_desktop_app(browser_only: bool = False) -> None:
         return
 
     import pystray
-    import webview
 
-    window = webview.create_window(
-        "RoomStage Lite · 全屋声场青春版",
-        host.dashboard_url,
-        width=1240,
-        height=800,
-        min_size=(960, 640),
-        background_color="#f5f4f0",
-    )
+    def _run_browser_tray_fallback(reason: Exception) -> None:
+        logger.warning(
+            "Native PyWebView window unavailable (%s); falling back to system browser + tray icon.",
+            reason,
+        )
+        webbrowser.open(host.dashboard_url)
+
+        def open_browser(icon=None, item=None):
+            webbrowser.open(host.dashboard_url)
+
+        def quit_tray(icon, item=None):
+            try:
+                icon.stop()
+            except Exception:
+                pass
+
+        tray_fb = pystray.Icon(
+            "RoomStageLite",
+            _create_tray_icon_image(),
+            "RoomStage Lite · 全屋声场青春版",
+            menu=pystray.Menu(
+                pystray.MenuItem("在浏览器打开控制台", open_browser, default=True),
+                pystray.MenuItem("停止并退出", quit_tray),
+            ),
+        )
+        try:
+            tray_fb.run()
+        finally:
+            host.stop()
+
+    try:
+        _prepare_windows_clr_runtime()
+        import webview
+
+        window = webview.create_window(
+            "RoomStage Lite · 全屋声场青春版",
+            host.dashboard_url,
+            width=1240,
+            height=800,
+            min_size=(960, 640),
+            background_color="#f5f4f0",
+        )
+    except Exception as exc:
+        _run_browser_tray_fallback(exc)
+        return
 
     def _open_save_log_dialog(default_filename: str) -> Optional[str]:
-        from pathlib import Path
-
         desktop_dir = Path.home() / "Desktop"
         init_dir = str(desktop_dir if desktop_dir.exists() else Path.home())
         file_types = (
@@ -218,12 +310,20 @@ def run_desktop_app(browser_only: bool = False) -> None:
     tray_thread = threading.Thread(target=tray.run, name="RoomStage-Tray", daemon=True)
     tray_thread.start()
 
+    fallback_exc: Optional[Exception] = None
     try:
         webview.start(gui="edgechromium")
+    except Exception as exc:
+        fallback_exc = exc
     finally:
         quitting["flag"] = True
         try:
             tray.stop()
         except Exception:
             pass
+
+    if fallback_exc is not None:
+        engine.save_dialog_callback = None
+        _run_browser_tray_fallback(fallback_exc)
+    else:
         host.stop()

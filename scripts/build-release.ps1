@@ -33,13 +33,24 @@ if (-not (Test-Path (Join-Path $OutDir "RoomStageLite.exe"))) {
     throw "Expected output executable not found at $OutDir\RoomStageLite.exe"
 }
 
-Write-Host "[4/5] Staging firewall helper, LICENSE, and quick-start guide..." -ForegroundColor Cyan
+Write-Host "[4/5] Staging firewall helper, .NET config, LICENSE, and quick-start guide..." -ForegroundColor Cyan
 $ScriptsOut = Join-Path $OutDir "scripts"
 New-Item -ItemType Directory -Force -Path $ScriptsOut | Out-Null
 Copy-Item -Force (Join-Path $RepoRoot "scripts\allow-firewall.ps1") (Join-Path $ScriptsOut "allow-firewall.ps1")
 if (Test-Path (Join-Path $RepoRoot "LICENSE")) {
     Copy-Item -Force (Join-Path $RepoRoot "LICENSE") (Join-Path $OutDir "LICENSE")
 }
+
+# Allow .NET Framework CLR (pythonnet / pywebview) to load DLLs extracted from downloaded ZIPs (Mark of the Web)
+$ExeConfig = @"
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <runtime>
+    <loadFromRemoteSources enabled="true" />
+  </runtime>
+</configuration>
+"@
+[System.IO.File]::WriteAllText((Join-Path $OutDir "RoomStageLite.exe.config"), $ExeConfig, (New-Object System.Text.UTF8Encoding($false)))
 
 $QuickStart = @"
 RoomStage Lite（全屋声场青春版） $Version — Windows 绿色便携版
