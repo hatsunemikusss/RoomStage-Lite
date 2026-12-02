@@ -15,7 +15,7 @@ from typing import Optional
 import uvicorn
 from PIL import Image, ImageDraw
 
-from roomstage.config import get_app_data_dir
+from roomstage.config import RoomStageConfig, get_app_data_dir
 from roomstage.engine import RoomStageEngine
 from roomstage.logging_utils import setup_logging
 from roomstage.network.server import create_app
@@ -177,14 +177,58 @@ class DualServerHost:
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
+def _acquire_single_instance_mutex(http_port: int) -> tuple[bool, Optional[int]]:
+    """Return (is_primary, mutex_handle). Prevents duplicate instances binding the same ports."""
+    if sys.platform != "win32":
+        return True, None
+    try:
+        import ctypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        name = f"Local\\RoomStageLite_Instance_{int(http_port)}"
+        handle = kernel32.CreateMutexW(None, False, name)
+        last_err = ctypes.get_last_error()
+        if not handle:
+            return True, None
+        if last_err == 183:  # ERROR_ALREADY_EXISTS
+            kernel32.CloseHandle(handle)
+            return False, None
+        return True, int(handle)
+    except Exception:
+        return True, None
+
+
+def _activate_existing_instance(http_port: int, browser_only: bool = False) -> None:
+    """Ask an already-running RoomStage Lite instance to bring its window to front."""
+    import urllib.request
+
+    dashboard_url = f"http://127.0.0.1:{int(http_port)}/dashboard"
+    if not browser_only:
+        try:
+            req = urllib.request.Request(f"http://127.0.0.1:{int(http_port)}/api/show-window", method="POST")
+            with urllib.request.urlopen(req, timeout=1.5) as resp:
+                if resp.status == 200:
+                    return
+        except Exception:
+            pass
+    webbrowser.open(dashboard_url)
+
+
 def run_desktop_app(browser_only: bool = False) -> None:
+    cfg = RoomStageConfig.load()
+    is_primary, mutex_handle = _acquire_single_instance_mutex(cfg.http_port)
+    if not is_primary:
+        _activate_existing_instance(cfg.http_port, browser_only=browser_only)
+        return
+
     setup_logging(logging.INFO, overwrite=True)
     logger.info("Starting RoomStage Lite desktop host (browser_only=%s)", browser_only)
-    engine = RoomStageEngine()
+    engine = RoomStageEngine(config=cfg)
     host = DualServerHost(engine)
     host.start()
 
     if browser_only:
+        engine.show_window_callback = lambda: webbrowser.open(host.dashboard_url)
         print(f"RoomStage Lite 控制台地址: {host.dashboard_url}")
         print(f"手机 HTTPS 扫码地址: {engine.get_join_links()['https_url']}")
         webbrowser.open(host.dashboard_url)
@@ -195,6 +239,12 @@ def run_desktop_app(browser_only: bool = False) -> None:
             pass
         finally:
             host.stop()
+            if mutex_handle and sys.platform == "win32":
+                try:
+                    import ctypes
+                    ctypes.windll.kernel32.CloseHandle(mutex_handle)
+                except Exception:
+                    pass
         return
 
     import pystray
@@ -208,6 +258,8 @@ def run_desktop_app(browser_only: bool = False) -> None:
 
         def open_browser(icon=None, item=None):
             webbrowser.open(host.dashboard_url)
+
+        engine.show_window_callback = open_browser
 
         def quit_tray(icon, item=None):
             try:
@@ -287,6 +339,8 @@ def run_desktop_app(browser_only: bool = False) -> None:
         except Exception:
             pass
 
+    engine.show_window_callback = show_window
+
     def quit_app(icon, item=None):
         quitting["flag"] = True
         try:
@@ -327,3 +381,10 @@ def run_desktop_app(browser_only: bool = False) -> None:
         _run_browser_tray_fallback(fallback_exc)
     else:
         host.stop()
+
+    if mutex_handle and sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.kernel32.CloseHandle(mutex_handle)
+        except Exception:
+            pass

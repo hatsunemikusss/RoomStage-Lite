@@ -411,6 +411,12 @@ class LocalOutputManager:
             for dev_id, w in self._workers.items():
                 w.set_loudness_db(self._loudness_db.get(dev_id, 0.0))
 
+    def reset_all_tracking(self) -> None:
+        """Reset fractional read pointers & PI integrators after a MasterTimelineRingBuffer reset."""
+        with self._lock:
+            for w in self._workers.values():
+                w.reset_tracking()
+
     def set_calibration_solo(self, active_device_id: Optional[str], delay_ms: Optional[float]) -> None:
         """During calibration, solo one local output at fixed `delay_ms` (or mute all if active_device_id is None)."""
         with self._lock:

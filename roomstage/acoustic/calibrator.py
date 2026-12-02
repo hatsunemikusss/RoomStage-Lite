@@ -511,6 +511,8 @@ class AcousticCalibrator:
             self._active_mic = None
             self._remote_mic_stream = None
             self.local_outputs.set_calibration_solo(None, delay_ms=None)
+            self.local_outputs.timeline.reset()
+            self.local_outputs.reset_all_tracking()
             for cid, _ in phone_devices:
                 try:
                     await self._restore_phone_sync_params(cid)

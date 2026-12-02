@@ -215,7 +215,7 @@ python -m venv .venv
 ### 运行测试与本地打包
 
 ```powershell
-# 运行全部 49 项 Python 单元测试与协议集成测试
+# 运行全部 51 项 Python 单元测试与协议集成测试
 .\.venv\Scripts\python -m pytest -v tests/
 
 # 运行浏览器端时钟滤波、ADPCM、1 小时锚定与 Python↔JS LR24 位级一致性测试

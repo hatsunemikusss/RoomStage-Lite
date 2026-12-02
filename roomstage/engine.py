@@ -128,6 +128,7 @@ class RoomStageEngine:
         self.server_cert_path: Optional[Path] = None
         self.server_key_path: Optional[Path] = None
         self.save_dialog_callback: Optional[Any] = None
+        self.show_window_callback: Optional[Any] = None
         self._spatial_test_lock = asyncio.Lock()
         self._spatial_test_stop = asyncio.Event()
         self._spatial_test_stage: Optional[str] = None
@@ -1112,6 +1113,7 @@ class RoomStageEngine:
         stereo_chirp = np.column_stack((mono_chirp, mono_chirp)).astype(np.float32)
         silence = np.zeros((FRAME_SAMPLES, 2), dtype=np.float32)
         self.timeline.reset()
+        self.local_outputs.reset_all_tracking()
 
         wall_start = time.perf_counter()
         t_cur = wall_start * 1000.0
@@ -1288,6 +1290,7 @@ class RoomStageEngine:
 
         prev_mute = self.capture._muted_for_calibration
         self.capture.set_calibration_mute(True)
+        await asyncio.sleep(0.03)
         temp_started = False
         try:
             selected_local = self._resolve_selected_local_devices()
@@ -1303,6 +1306,8 @@ class RoomStageEngine:
             await self._emit_local_timeline_burst(tone)
         finally:
             self.local_outputs.set_calibration_solo(None, delay_ms=None)
+            self.timeline.reset()
+            self.local_outputs.reset_all_tracking()
             self.capture.set_calibration_mute(prev_mute)
             if temp_started and not self._broadcasting:
                 self.local_outputs.stop_all()
@@ -1340,8 +1345,10 @@ class RoomStageEngine:
 
         prev_mute = self.capture._muted_for_calibration
         self.capture.set_calibration_mute(True)
+        await asyncio.sleep(0.03)
         try:
             self.timeline.reset()
+            self.local_outputs.reset_all_tracking()
             sample_idx = 0
             seq = 1
             wall_start = time.perf_counter()
@@ -1370,6 +1377,8 @@ class RoomStageEngine:
                 await self._pace_sleep(wall_start, idx + 1)
             await asyncio.sleep(0.35)
         finally:
+            self.timeline.reset()
+            self.local_outputs.reset_all_tracking()
             self.capture.set_calibration_mute(prev_mute)
             if temp_started and not self._broadcasting:
                 self.local_outputs.stop_all()

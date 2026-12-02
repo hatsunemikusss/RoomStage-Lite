@@ -103,10 +103,10 @@ class AudioCaptureEngine:
         self._status = "已停止"
 
     def _emit_frame(self, frame: np.ndarray, pts_ms: float) -> None:
-        if self._output_suspended:
+        # Suspend both timeline writes and phone fan-out during calibration / test-tone / spatial tests
+        # so the capture thread NEVER races with burst generators over MasterTimelineRingBuffer or phone queues.
+        if self._output_suspended or self._muted_for_calibration:
             return
-        if self._muted_for_calibration:
-            frame = np.zeros((FRAME_SAMPLES, CHANNELS), dtype=np.float32)
         sample_idx, smoothed_pts_ms = self.timeline.write(frame, pts_ms=pts_ms)
         self._seq = (self._seq + 1) & 0xFFFFFFFF
         with self._lock:

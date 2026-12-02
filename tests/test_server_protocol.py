@@ -353,3 +353,52 @@ def test_vbcable_detection_and_download_endpoint(monkeypatch):
         assert engine.is_vbcable_installed() is True
         st2 = client.get("/api/state").json()
         assert st2["hardware"]["vbcable_installed"] is True
+
+
+def test_calibration_mute_suspends_capture_timeline_and_callbacks():
+    import numpy as np
+    from roomstage.audio.capture import AudioCaptureEngine
+    from roomstage.audio.timeline import MasterTimelineRingBuffer
+    from roomstage.config import CHANNELS, FRAME_SAMPLES
+
+    timeline = MasterTimelineRingBuffer(sample_rate=48000, capacity_seconds=4.0)
+    cap = AudioCaptureEngine(timeline)
+    received = []
+    cap.add_frame_callback(lambda frame, idx, pts, seq: received.append((idx, pts, seq)))
+
+    frame = np.full((FRAME_SAMPLES, CHANNELS), 0.25, dtype=np.float32)
+
+    # Normal capture writes to timeline & invokes callbacks
+    cap._emit_frame(frame, 1000.0)
+    assert timeline.write_pos == FRAME_SAMPLES
+    assert len(received) == 1
+
+    # During calibration mute, capture MUST NOT touch timeline or phone callbacks (prevents dual-writer buzzing)
+    cap.set_calibration_mute(True)
+    cap._emit_frame(frame, 1020.0)
+    cap._emit_frame(frame, 1040.0)
+    assert timeline.write_pos == FRAME_SAMPLES
+    assert len(received) == 1
+
+    # Resuming restores capture writes
+    cap.set_calibration_mute(False)
+    cap._emit_frame(frame, 1060.0)
+    assert timeline.write_pos == 2 * FRAME_SAMPLES
+    assert len(received) == 2
+
+
+def test_show_window_endpoint():
+    from roomstage.config import RoomStageConfig
+    from roomstage.engine import RoomStageEngine
+    from roomstage.network.server import create_app
+
+    engine = RoomStageEngine(config=RoomStageConfig(join_token="e" * 64))
+    called = []
+    engine.show_window_callback = lambda: called.append(True)
+    app = create_app(engine, allow_dashboard_remote=True)
+
+    with TestClient(app) as client:
+        r = client.post("/api/show-window")
+        assert r.status_code == 200
+        assert r.json() == {"ok": True}
+        assert called == [True]

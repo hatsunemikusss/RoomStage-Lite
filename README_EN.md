@@ -183,7 +183,7 @@ python -m venv .venv
 ### Tests & Local Packaging
 
 ```powershell
-# Run 49 Python unit & protocol integration tests
+# Run 51 Python unit & protocol integration tests
 .\.venv\Scripts\python -m pytest -v tests/
 
 # Run JS clock filter, ADPCM, 1-hour anchor, and Python<->JS LR24 bit-exact parity tests

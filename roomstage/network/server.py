@@ -174,6 +174,19 @@ def create_app(engine: RoomStageEngine, allow_dashboard_remote: bool = False) ->
             opened = False
         return JSONResponse({"ok": opened, "url": VBCABLE_DOWNLOAD_URL})
 
+    @app.post("/api/show-window")
+    async def api_show_window(request: Request):
+        if not allow_dashboard_remote and not _is_loopback_client(request):
+            raise HTTPException(status_code=403, detail="Forbidden")
+        cb = engine.show_window_callback
+        if cb is not None:
+            try:
+                cb()
+                return JSONResponse({"ok": True})
+            except Exception:
+                pass
+        return JSONResponse({"ok": False})
+
     @app.post("/api/broadcast/start")
     async def api_start(request: Request):
         if not allow_dashboard_remote and not _is_loopback_client(request):
