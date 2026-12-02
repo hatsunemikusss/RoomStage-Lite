@@ -5,6 +5,14 @@
 
   const tokenKey = `RoomStageLite.token.${location.host}`;
   const clientIdKey = 'RoomStageLite.clientId';
+  const bgKeepAliveKey = 'RoomStageLite.bgKeepAlive';
+
+  try {
+    const savedBg = localStorage.getItem(bgKeepAliveKey);
+    if (el('bgKeepAlive')) {
+      el('bgKeepAlive').checked = savedBg === null ? true : savedBg !== '0';
+    }
+  } catch {}
 
   let token = new URLSearchParams(location.hash.slice(1)).get('join') || '';
   if (!token) { try { token = localStorage.getItem(tokenKey) || ''; } catch {} }
@@ -994,6 +1002,7 @@
   });
 
   el('bgKeepAlive').addEventListener('change', async () => {
+    try { localStorage.setItem(bgKeepAliveKey, el('bgKeepAlive').checked ? '1' : '0'); } catch {}
     const wasPlaying = playing;
     recordLog('INFO', 'bg-route-toggle', `enabled=${el('bgKeepAlive').checked} wasPlaying=${wasPlaying}`);
     if (audioCtx) {
