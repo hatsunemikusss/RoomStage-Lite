@@ -21,22 +21,22 @@
 ### 桌面端主控台（PyWebView + 系统托盘）
 
 <p align="center">
-  <img src="docs/screenshots/dashboard-overview.jpg" alt="RoomStage Lite 桌面总览控制台" width="100%" />
+  <img src="docs/screenshots/dashboard-overview.png" alt="RoomStage Lite 桌面总览控制台" width="100%" />
   <br />
-  <sub><b>01 · 总览控制台（LIVE）</b> — 统一共同目标 <code>249.2 ms</code>、VB-CABLE 自动路由隔离、手机扫码接入与曲目/全局音量遥控</sub>
+  <sub><b>01 · 总览控制台（LIVE）</b> — 统一共同目标 <code>265.3 ms</code>、VB-CABLE 自动路由隔离、手机扫码接入与曲目/全局音量遥控</sub>
 </p>
 
 <table>
   <tr>
     <td width="50%" align="center" valign="top">
-      <img src="docs/screenshots/dashboard-spatial.jpg" alt="多设备立体声与声场工作台" width="100%" />
+      <img src="docs/screenshots/dashboard-spatial.png" alt="多设备立体声与声场工作台" width="100%" />
       <br />
       <sub><b>多设备立体声与声场工作台</b><br />2.0 / 2.1 / 5.1 预设、LR24 分频、粉红噪声 dB 校准与 2D 声场图</sub>
     </td>
     <td width="50%" align="center" valign="top">
       <img src="docs/screenshots/dashboard-telemetry.png" alt="实时网络校验与漂移监控" width="100%" />
       <br />
-      <sub><b>04 · 实时网络校验与漂移监控</b><br />手机端 <code>+1.5 ms</code>、本机 WASAPI <code>-0.5 ms</code>（欠载 0）全锁定</sub>
+      <sub><b>04 · 实时网络校验与漂移监控</b><br />手机端 <code>+1.3 ms</code>（<code>+0 ppm</code>）、本机 WASAPI <code>+0.7 ms</code>（欠载 0）全锁定</sub>
     </td>
   </tr>
 </table>
@@ -54,7 +54,7 @@
         <li><b>零安装低延迟接入</b>：扫码即启 <code>HTTPS · AudioWorklet</code> 音频线程，默认开启<b>后台保活兼容路由</b>（锁屏/切后台不断连）。</li>
         <li><b>声道角色一目了然</b>：顶部实时徽章展示当前分配角色（如 <code>L · 左声道</code> / <code>SUB · 低音 ≤120Hz</code>），方便手持摆放定位。</li>
         <li><b>反向遥控电脑与全局音量</b>：手机直接切歌、暂停并同步调节全屋所有设备的全局音量。</li>
-        <li><b>实时声学与误差遥测</b>：底部实时绘制 <code>±25 ms</code> 误差曲线（实测稳定贴合 <code>+0.0 ms</code>），支持一键导出或回传单设备诊断日志。</li>
+        <li><b>实时声学与误差遥测</b>：底部实时展示声学锚点 <code>+125.3 ms</code> 与 <code>±25 ms</code> 误差曲线（实测锁定 <code>+1.0 ms</code>），支持一键导出或回传单设备诊断日志。</li>
       </ul>
     </td>
   </tr>
@@ -161,7 +161,7 @@ RoomStage Lite 在播放前执行全自动声学测距，将上述所有不可�
 | **抗突发拥塞时钟滤波** | 25% 突发 35–115 ms 拥塞下误差 **`-0.155 ms`** | `tests/test_js_sync.mjs` |
 | **1 小时连续播放时钟桥** | 3600 秒锚定时钟最大误差 **`0.1577 ms`** | `tests/test_js_sync.mjs` |
 | **Python ↔ JS LR24 跨端分频** | 逐样本最大偏差 **`0.00e+0`**（位级一致）；L/R 串扰 `< -120 dB` | `tests/test_spatial_dsp.py` & `test_js_sync.mjs` |
-| **端到端真机实测（见上方截图）** | iPhone 浏览器 `AudioWorklet` **`+0.0 ~ +1.5 ms`**；本机 WASAPI **`-0.5 ms`**（欠载 `0`） | 实机网络校验监控面板 |
+| **端到端真机实测（见上方截图）** | iPhone 浏览器 `AudioWorklet` **`+0.7 ~ +1.4 ms`**（`+0 ppm`）；本机 WASAPI **`+0.7 ms`**（欠载 `0`） | 实机网络校验监控面板 |
 
 ---
 

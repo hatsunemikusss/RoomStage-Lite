@@ -21,22 +21,22 @@
 ### Desktop Dashboard (PyWebView + System Tray)
 
 <p align="center">
-  <img src="docs/screenshots/dashboard-overview.jpg" alt="RoomStage Lite Overview Dashboard" width="100%" />
+  <img src="docs/screenshots/dashboard-overview.png" alt="RoomStage Lite Overview Dashboard" width="100%" />
   <br />
-  <sub><b>01 · Overview Console (LIVE)</b> — Unified <code>249.2 ms</code> common target, automatic VB-CABLE isolation, QR join, and synced media / master volume controls</sub>
+  <sub><b>01 · Overview Console (LIVE)</b> — Unified <code>265.3 ms</code> common target, automatic VB-CABLE isolation, QR join, and synced media / master volume controls</sub>
 </p>
 
 <table>
   <tr>
     <td width="50%" align="center" valign="top">
-      <img src="docs/screenshots/dashboard-spatial.jpg" alt="Multi-Device Spatial Stereo Workbench" width="100%" />
+      <img src="docs/screenshots/dashboard-spatial.png" alt="Multi-Device Spatial Stereo Workbench" width="100%" />
       <br />
       <sub><b>Spatial Stereo Workbench</b><br />2.0 / 2.1 / 5.1 presets, LR24 crossover, pink-noise dB matching &amp; 2D stage map</sub>
     </td>
     <td width="50%" align="center" valign="top">
       <img src="docs/screenshots/dashboard-telemetry.png" alt="Live Network Verification and Drift Monitor" width="100%" />
       <br />
-      <sub><b>04 · Live Telemetry &amp; Drift Monitor</b><br />Phone locked at <code>+1.5 ms</code>, PC WASAPI at <code>-0.5 ms</code> (0 underruns)</sub>
+      <sub><b>04 · Live Telemetry &amp; Drift Monitor</b><br />Phone locked at <code>+1.3 ms</code> (<code>+0 ppm</code>), PC WASAPI at <code>+0.7 ms</code> (0 underruns)</sub>
     </td>
   </tr>
 </table>
@@ -54,7 +54,7 @@
         <li><b>Zero-Install Low-Latency Join</b>: Scan QR to launch <code>HTTPS · AudioWorklet</code> playback with <b>Background Keep-Alive</b> enabled by default for screen-lock &amp; background playback on iOS/Android.</li>
         <li><b>Live Spatial Role Badge</b>: Displays the device's assigned role (e.g. <code>L</code> / <code>R</code> / <code>SUB ≤120Hz</code>) right in the header for effortless speaker placement.</li>
         <li><b>Remote Media &amp; Master Volume</b>: Control host PC tracks (Play/Pause/Prev/Next) and unified whole-home volume directly from your phone.</li>
-        <li><b>Real-Time Error Trace</b>: Live <code>±25 ms</code> drift sparkline (locked around <code>+0.0 ms</code>) plus one-tap per-device diagnostic log export/upload.</li>
+        <li><b>Real-Time Error Trace</b>: Live acoustic anchor (<code>+125.3 ms</code>) &amp; <code>±25 ms</code> drift sparkline (locked at <code>+1.0 ms</code>) plus one-tap per-device diagnostic log export/upload.</li>
       </ul>
     </td>
   </tr>
@@ -132,7 +132,7 @@ Crystal oscillators across PCs, Bluetooth speakers, and phones naturally differ 
 | **Burst-Congestion Clock Filter** | **`-0.155 ms`** error under 25% 35–115 ms bursts | `tests/test_js_sync.mjs` |
 | **1-Hour Anchored Clock Bridge** | **`0.1577 ms`** max error over 3600 s | `tests/test_js_sync.mjs` |
 | **Python ↔ JS LR24 Parity** | **`0.00e+0`** max sample delta; `< -120 dB` L/R crosstalk | `tests/test_spatial_dsp.py` & `test_js_sync.mjs` |
-| **Live Hardware Run (Screenshots Above)** | iPhone `AudioWorklet` **`+0.0 to +1.5 ms`**; PC WASAPI **`-0.5 ms`** (`0` underruns) | Live Telemetry Dashboard |
+| **Live Hardware Run (Screenshots Above)** | iPhone `AudioWorklet` **`+0.7 to +1.4 ms`** (`+0 ppm`); PC WASAPI **`+0.7 ms`** (`0` underruns) | Live Telemetry Dashboard |
 
 ---
 
