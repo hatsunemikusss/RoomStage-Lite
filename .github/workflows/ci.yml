@@ -52,7 +52,7 @@ jobs:
           ]:
               html = pathlib.Path(html_p).read_text(encoding='utf-8')
               js = pathlib.Path(js_p).read_text(encoding='utf-8')
-              ids = set(re.findall(r'id="([^"]+)"', html))
+              ids = set(re.findall(r'id="([^"]+)"', html)) | set(re.findall(r'id="([^"]+)"', js))
               refs = set(re.findall(r"\bel\('([^']+)'\)", js))
               missing = sorted(refs - ids)
               assert not missing, f'Missing IDs in {html_p}: {missing}'
