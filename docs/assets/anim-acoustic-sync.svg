@@ -1,0 +1,232 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 330" width="920" height="330" role="img" aria-label="RoomStage Lite 统一路径播放前声学对齐原理动画">
+  <defs>
+    <style>
+      .sans { font-family: "Helvetica Neue", "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", ui-monospace, monospace; }
+
+      @keyframes pulseDot {
+        0%, 100% { opacity: 1; transform: scale(1); }
+        50% { opacity: 0.35; transform: scale(0.85); }
+      }
+      @keyframes scanSweep {
+        0% { transform: translateX(0px); opacity: 0; }
+        10% { opacity: 0.9; }
+        85% { opacity: 0.9; }
+        100% { transform: translateX(244px); opacity: 0; }
+      }
+      @keyframes pktFast {
+        0% { transform: translateX(0px); opacity: 0; }
+        8% { opacity: 1; }
+        60% { transform: translateX(176px); opacity: 1; }
+        68%, 100% { transform: translateX(196px); opacity: 0; }
+      }
+      @keyframes pktSlow {
+        0% { transform: translateX(0px); opacity: 0; }
+        8% { opacity: 1; }
+        82% { transform: translateX(176px); opacity: 1; }
+        92%, 100% { transform: translateX(196px); opacity: 0; }
+      }
+      @keyframes waveEmit {
+        0% { transform: translateX(0px) scale(0.55); opacity: 0.95; }
+        75% { opacity: 0.4; }
+        100% { transform: translateX(168px) scale(1.25); opacity: 0; }
+      }
+      @keyframes reflectDash {
+        0% { stroke-dashoffset: 60; }
+        100% { stroke-dashoffset: 0; }
+      }
+      @keyframes peakRing {
+        0%, 100% { r: 4.5; opacity: 0.95; }
+        50% { r: 9; opacity: 0.15; }
+      }
+      @keyframes compGrow1 {
+        0%, 15% { transform: scaleX(0.08); opacity: 0.35; }
+        45%, 88% { transform: scaleX(1); opacity: 1; }
+        100% { transform: scaleX(0.08); opacity: 0.35; }
+      }
+      @keyframes compGrow2 {
+        0%, 22% { transform: scaleX(0.08); opacity: 0.35; }
+        52%, 88% { transform: scaleX(1); opacity: 1; }
+        100% { transform: scaleX(0.08); opacity: 0.35; }
+      }
+      @keyframes compGrow3 {
+        0%, 30% { transform: scaleX(0.08); opacity: 0.35; }
+        58%, 88% { transform: scaleX(1); opacity: 1; }
+        100% { transform: scaleX(0.08); opacity: 0.35; }
+      }
+      @keyframes beatFlash {
+        0%, 54% { opacity: 0.12; }
+        62%, 72% { opacity: 1; }
+        82%, 100% { opacity: 0.12; }
+      }
+
+      .pulse-dot { transform-box: fill-box; transform-origin: center; animation: pulseDot 1.8s ease-in-out infinite; }
+      .scan-sweep { animation: scanSweep 3.2s cubic-bezier(0.35, 0, 0.25, 1) infinite; }
+      .pkt-fast { animation: pktFast 3.2s linear infinite; }
+      .pkt-slow { animation: pktSlow 3.2s linear infinite; }
+      .wave-1 { transform-box: fill-box; transform-origin: center; animation: waveEmit 2.6s ease-out infinite; }
+      .wave-2 { transform-box: fill-box; transform-origin: center; animation: waveEmit 2.6s ease-out 0.85s infinite; }
+      .wave-3 { transform-box: fill-box; transform-origin: center; animation: waveEmit 2.6s ease-out 1.7s infinite; }
+      .reflect-path { stroke-dasharray: 5 5; animation: reflectDash 2.4s linear infinite; }
+      .peak-ring { animation: peakRing 2s ease-out infinite; }
+      .comp-1 { transform-box: fill-box; transform-origin: left center; animation: compGrow1 4.4s ease-in-out infinite; }
+      .comp-2 { transform-box: fill-box; transform-origin: left center; animation: compGrow2 4.4s ease-in-out infinite; }
+      .comp-3 { transform-box: fill-box; transform-origin: left center; animation: compGrow3 4.4s ease-in-out infinite; }
+      .beat-flash { animation: beatFlash 4.4s ease-in-out infinite; }
+    </style>
+
+    <pattern id="compStripe" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" fill="#e8f5ec" />
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#15803d" stroke-width="1.8" stroke-opacity="0.45" />
+    </pattern>
+  </defs>
+
+  <!-- Outer Swiss Paper Canvas -->
+  <rect x="0" y="0" width="920" height="330" fill="#f5f4f0" />
+  <rect x="0.75" y="0.75" width="918.5" height="328.5" fill="none" stroke="#111111" stroke-width="1.5" />
+
+  <!-- Top Header Strip -->
+  <rect x="1.5" y="1.5" width="917" height="41" fill="#ffffff" />
+  <line x1="1.5" y1="42.5" x2="918.5" y2="42.5" stroke="#111111" stroke-width="1.2" />
+
+  <!-- Swiss Brand Mark -->
+  <rect x="16" y="13" width="18" height="18" fill="#f5f4f0" stroke="#111111" stroke-width="1.4" />
+  <circle cx="25" cy="22" r="6" fill="none" stroke="#111111" stroke-width="1.4" />
+  <circle cx="25" cy="22" r="2.7" fill="#e1261c" />
+
+  <text x="44" y="26" class="mono" font-size="11" font-weight="700" letter-spacing="0.8" fill="#111111">STAGE 01 · UNIFIED-PATH ACOUSTIC CALIBRATION</text>
+  <text x="384" y="26" class="sans" font-size="11.5" fill="#4a4a46">统一路径播放前声学对齐（ESS 对数扫频 + GCC-PHAT）</text>
+
+  <!-- Live Badge -->
+  <rect x="794" y="12" width="110" height="20" fill="#fdebe9" stroke="#e1261c" stroke-width="1" />
+  <circle cx="806" cy="22" r="3.2" fill="#e1261c" class="pulse-dot" />
+  <text x="815" y="25.5" class="mono" font-size="10" font-weight="700" fill="#e1261c">LIVE DSP 48kHz</text>
+
+  <!-- ==================== COLUMN 1: ESS CHIRP EMIT ==================== -->
+  <rect x="16" y="56" width="282" height="258" fill="#ffffff" stroke="#111111" stroke-width="1.2" />
+  <text x="28" y="75" class="mono" font-size="10" font-weight="700" letter-spacing="0.8" fill="#787872">01 / HOST TIMELINE → DEVICES</text>
+  <text x="28" y="93" class="sans" font-size="12.5" font-weight="700" fill="#111111">发射统一路径 ESS 对数扫频</text>
+
+  <!-- ESS Waveform Box -->
+  <rect x="28" y="104" width="258" height="46" fill="#f5f4f0" stroke="#d5d3cc" stroke-width="1" />
+  <line x1="28" y1="127" x2="286" y2="127" stroke="#d5d3cc" stroke-dasharray="2 3" />
+  <!-- True accelerating frequency Log-Chirp curve -->
+  <path d="M 34 127 C 46 108, 60 108, 72 127 C 82 146, 94 146, 104 127 C 112 109, 120 109, 128 127 C 134 145, 141 145, 147 127 C 152 110, 157 110, 162 127 C 166 144, 171 144, 175 127 C 178 111, 182 111, 186 127 C 189 143, 192 143, 196 127 C 199 111, 202 111, 205 127 C 207 143, 210 143, 213 127 C 215 112, 218 112, 220 127 C 222 142, 224 142, 227 127 C 229 112, 231 112, 233 127 C 235 142, 237 142, 239 127 C 241 113, 243 113, 245 127 C 246 141, 248 141, 250 127 C 251 113, 253 113, 255 127 C 256 140, 258 140, 260 127 C 261 114, 263 114, 265 127 C 266 140, 268 140, 270 127 L 280 127" fill="none" stroke="#e1261c" stroke-width="1.6" />
+  <!-- Animated sweep cursor -->
+  <rect x="32" y="105" width="8" height="44" fill="#e1261c" fill-opacity="0.18" class="scan-sweep" />
+  <line x1="36" y1="105" x2="36" y2="149" stroke="#e1261c" stroke-width="1.4" class="scan-sweep" />
+  <text x="34" y="116" class="mono" font-size="8.5" fill="#787872">600 Hz</text>
+  <text x="242" y="116" class="mono" font-size="8.5" fill="#e1261c">6000 Hz</text>
+
+  <!-- Track A: Local PC / BT -->
+  <text x="28" y="171" class="sans" font-size="11" font-weight="600" fill="#111111">PC 本机 / 蓝牙 WASAPI</text>
+  <text x="286" y="171" text-anchor="end" class="mono" font-size="10" font-weight="700" fill="#4a4a46">135.0 ms</text>
+  <rect x="28" y="179" width="258" height="16" fill="#efeee9" stroke="#d5d3cc" stroke-width="1" />
+  <rect x="30" y="181" width="52" height="12" fill="#111111" class="pkt-fast" />
+  <text x="36" y="190" class="mono pkt-fast" font-size="8" fill="#ffffff">CHIRP</text>
+
+  <!-- Track B: Wi-Fi Phone -->
+  <text x="28" y="219" class="sans" font-size="11" font-weight="600" fill="#111111">Wi-Fi 手机 AudioWorklet</text>
+  <text x="286" y="219" text-anchor="end" class="mono" font-size="10" font-weight="700" fill="#e1261c">159.2 ms (Δ+79)</text>
+  <rect x="28" y="227" width="258" height="16" fill="#efeee9" stroke="#d5d3cc" stroke-width="1" />
+  <rect x="30" y="229" width="52" height="12" fill="#e1261c" class="pkt-slow" />
+  <text x="36" y="238" class="mono pkt-slow" font-size="8" fill="#ffffff">CHIRP</text>
+
+  <!-- Bottom note -->
+  <line x1="28" y1="264" x2="286" y2="264" stroke="#d5d3cc" stroke-width="1" />
+  <text x="28" y="282" class="sans" font-size="10.5" fill="#4a4a46">脉冲走正式播放管线，一次性捕获蓝牙、</text>
+  <text x="28" y="298" class="sans" font-size="10.5" fill="#4a4a46">DAC 缓冲与 Wi-Fi 上下行不对称延迟。</text>
+
+  <!-- Connector Arrow 1 -> 2 -->
+  <line x1="298" y1="185" x2="311" y2="185" stroke="#111111" stroke-width="1.4" />
+  <polygon points="311,185 305,181.5 305,188.5" fill="#111111" />
+
+  <!-- ==================== COLUMN 2: MIC + GCC-PHAT ==================== -->
+  <rect x="312" y="56" width="296" height="258" fill="#ffffff" stroke="#111111" stroke-width="1.2" />
+  <text x="324" y="75" class="mono" font-size="10" font-weight="700" letter-spacing="0.8" fill="#787872">02 / MIC CAPTURE &amp; GCC-PHAT</text>
+  <text x="324" y="93" class="sans" font-size="12.5" font-weight="700" fill="#111111">直达声首峰锁定（抗强反射）</text>
+
+  <!-- Acoustic Wave Propagation Box -->
+  <rect x="324" y="104" width="272" height="74" fill="#f5f4f0" stroke="#d5d3cc" stroke-width="1" />
+  <!-- Wall reflection dashed path -->
+  <path d="M 358 142 L 456 112 L 558 142" fill="none" stroke="#787872" stroke-width="1" class="reflect-path" />
+  <text x="427" y="122" class="sans" font-size="9" fill="#787872">墙面早期反射</text>
+  <!-- Speaker icon -->
+  <rect x="336" y="135" width="10" height="16" fill="#111111" />
+  <polygon points="346,135 356,128 356,158 346,151" fill="#111111" />
+  <text x="333" y="170" class="mono" font-size="8.5" fill="#4a4a46">SPK</text>
+  <!-- Expanding sound waves -->
+  <path d="M 366 131 A 14 14 0 0 1 366 155" fill="none" stroke="#e1261c" stroke-width="2" class="wave-1" />
+  <path d="M 366 131 A 14 14 0 0 1 366 155" fill="none" stroke="#e1261c" stroke-width="2" class="wave-2" />
+  <path d="M 366 131 A 14 14 0 0 1 366 155" fill="none" stroke="#e1261c" stroke-width="2" class="wave-3" />
+  <!-- Reference Mic icon -->
+  <circle cx="566" cy="143" r="13" fill="#ffffff" stroke="#111111" stroke-width="1.4" />
+  <rect x="562.5" y="135.5" width="7" height="11" rx="3.5" fill="#111111" />
+  <path d="M 559.5 143 A 6.5 6.5 0 0 0 572.5 143" fill="none" stroke="#111111" stroke-width="1.2" />
+  <line x1="566" y1="149.5" x2="566" y2="152.5" stroke="#111111" stroke-width="1.2" />
+  <text x="547" y="170" class="mono" font-size="8.5" fill="#4a4a46">REF MIC</text>
+
+  <!-- GCC-PHAT Impulse Plot -->
+  <rect x="324" y="186" width="272" height="78" fill="#ffffff" stroke="#d5d3cc" stroke-width="1" />
+  <line x1="330" y1="252" x2="590" y2="252" stroke="#d5d3cc" stroke-width="1" />
+  <!-- Threshold line -->
+  <line x1="330" y1="226" x2="590" y2="226" stroke="#e1261c" stroke-width="0.9" stroke-dasharray="3 3" stroke-opacity="0.6" />
+  <text x="334" y="222" class="mono" font-size="8" fill="#e1261c">FIRST-PEAK THRESHOLD</text>
+  <!-- Correlation baseline + Direct Peak + Reflection Peak -->
+  <polyline points="330,251 344,249 358,252 372,248 386,251 402,249 413,251 421,197 429,251 444,248 462,251 480,249 495,251 503,208 511,251 528,249 546,251 566,248 590,251" fill="none" stroke="#111111" stroke-width="1.4" />
+  <!-- Direct peak highlight -->
+  <line x1="421" y1="197" x2="421" y2="252" stroke="#e1261c" stroke-width="2" />
+  <circle cx="421" cy="197" r="4.5" fill="none" stroke="#e1261c" stroke-width="1.5" class="peak-ring" />
+  <circle cx="421" cy="197" r="3" fill="#e1261c" />
+  <text x="430" y="202" class="sans" font-size="9.5" font-weight="700" fill="#e1261c">直达声首峰 0.00ms</text>
+  <!-- Reflection label -->
+  <circle cx="503" cy="208" r="2.5" fill="#787872" />
+  <text x="512" y="216" class="sans" font-size="9" fill="#787872">回声峰(忽略)</text>
+
+  <!-- Bottom note -->
+  <text x="324" y="282" class="mono" font-size="10" font-weight="700" fill="#111111">Δ_anchor = T_meas − D_calib − T_mic</text>
+  <text x="324" y="298" class="sans" font-size="10.5" fill="#4a4a46">3点抛物线亚采样插值 · 麦克风延迟严格消去</text>
+
+  <!-- Connector Arrow 2 -> 3 -->
+  <line x1="608" y1="185" x2="621" y2="185" stroke="#111111" stroke-width="1.4" />
+  <polygon points="621,185 615,181.5 615,188.5" fill="#111111" />
+
+  <!-- ==================== COLUMN 3: T_COMMON ALIGNMENT ==================== -->
+  <rect x="622" y="56" width="282" height="258" fill="#ffffff" stroke="#111111" stroke-width="1.2" />
+  <text x="634" y="75" class="mono" font-size="10" font-weight="700" letter-spacing="0.8" fill="#787872">03 / COMMON TARGET ALIGNMENT</text>
+  <text x="634" y="93" class="sans" font-size="12.5" font-weight="700" fill="#111111">统一对齐至 T_common 齐拍</text>
+
+  <!-- Alignment Timeline Box -->
+  <rect x="634" y="104" width="258" height="148" fill="#f5f4f0" stroke="#d5d3cc" stroke-width="1" />
+  <!-- Target Sync Line -->
+  <line x1="862" y1="112" x2="862" y2="246" stroke="#15803d" stroke-width="1.6" stroke-dasharray="3 2" />
+  <rect x="858" y="112" width="8" height="134" fill="#15803d" fill-opacity="0.22" class="beat-flash" />
+  <text x="886" y="120" text-anchor="end" class="mono" font-size="9" font-weight="700" fill="#15803d">T_common 249.2ms</text>
+
+  <!-- Row 1: PC Speaker -->
+  <text x="642" y="138" class="sans" font-size="10" font-weight="600" fill="#111111">PC 扬声器</text>
+  <rect x="642" y="143" width="114" height="14" fill="#111111" />
+  <text x="648" y="153" class="mono" font-size="8.5" fill="#ffffff">135ms 物理</text>
+  <rect x="756" y="143" width="106" height="14" fill="url(#compStripe)" stroke="#15803d" stroke-width="1" class="comp-1" />
+  <circle cx="862" cy="150" r="3.5" fill="#15803d" class="beat-flash" />
+
+  <!-- Row 2: Bluetooth Speaker -->
+  <text x="642" y="177" class="sans" font-size="10" font-weight="600" fill="#111111">蓝牙音箱</text>
+  <rect x="642" y="182" width="160" height="14" fill="#4a4a46" />
+  <text x="648" y="192" class="mono" font-size="8.5" fill="#ffffff">189ms 蓝牙编解码</text>
+  <rect x="802" y="182" width="60" height="14" fill="url(#compStripe)" stroke="#15803d" stroke-width="1" class="comp-2" />
+  <circle cx="862" cy="189" r="3.5" fill="#15803d" class="beat-flash" />
+
+  <!-- Row 3: Phone -->
+  <text x="642" y="216" class="sans" font-size="10" font-weight="600" fill="#111111">Wi-Fi 手机</text>
+  <rect x="642" y="221" width="136" height="14" fill="#e1261c" />
+  <text x="648" y="231" class="mono" font-size="8.5" fill="#ffffff">159ms + 锚点 Δ</text>
+  <rect x="778" y="221" width="84" height="14" fill="url(#compStripe)" stroke="#15803d" stroke-width="1" class="comp-3" />
+  <circle cx="862" cy="228" r="3.5" fill="#15803d" class="beat-flash" />
+
+  <!-- Locked Status Banner -->
+  <rect x="634" y="262" width="258" height="40" fill="#e8f5ec" stroke="#15803d" stroke-width="1.1" />
+  <circle cx="648" cy="276" r="3.5" fill="#15803d" class="pulse-dot" />
+  <text x="658" y="279.5" class="mono" font-size="10" font-weight="700" fill="#15803d">ALL DEVICES ALIGNED · ZERO ECHO</text>
+  <text x="644" y="295" class="sans" font-size="10" fill="#15803d">绿色斜纹 = 自动补偿延迟 · 全屋精准齐拍</text>
+</svg>

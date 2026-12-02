@@ -18,23 +18,44 @@
 
 ## Screenshots
 
+### Desktop Dashboard (PyWebView + System Tray)
+
 <p align="center">
-  <img src="docs/screenshots/dashboard-overview.jpg" alt="RoomStage Lite Overview Dashboard" width="96%" />
+  <img src="docs/screenshots/dashboard-overview.jpg" alt="RoomStage Lite Overview Dashboard" width="100%" />
   <br />
-  <sub><b>Desktop Overview (LIVE)</b>: Unified <code>249.2 ms</code> common target, automatic VB-CABLE isolation, QR join, and synced media / master volume controls</sub>
+  <sub><b>01 · Overview Console (LIVE)</b> — Unified <code>249.2 ms</code> common target, automatic VB-CABLE isolation, QR join, and synced media / master volume controls</sub>
 </p>
 
 <table>
   <tr>
-    <td width="67%" valign="top">
+    <td width="50%" align="center" valign="top">
       <img src="docs/screenshots/dashboard-spatial.jpg" alt="Multi-Device Spatial Stereo Workbench" width="100%" />
-      <p align="center"><sub><b>Spatial Stereo Workbench</b>: 2.0 / 2.1 / 5.1 presets, LR24 crossover, pink-noise loudness matching, and 2D stage map</sub></p>
-      <img src="docs/screenshots/dashboard-telemetry.png" alt="Live Network Verification and Drift Monitor" width="100%" />
-      <p align="center"><sub><b>Live Telemetry & Drift Monitor</b>: Phone locked at <code>+1.5 ms</code>, local WASAPI at <code>-0.5 ms</code> (0 underruns)</sub></p>
+      <br />
+      <sub><b>Spatial Stereo Workbench</b><br />2.0 / 2.1 / 5.1 presets, LR24 crossover, pink-noise dB matching &amp; 2D stage map</sub>
     </td>
-    <td width="33%" valign="top">
-      <img src="docs/screenshots/mobile-client.jpg" alt="Mobile Browser Client" width="100%" />
-      <p align="center"><sub><b>Zero-Install Mobile Client</b>: HTTPS <code>AudioWorklet</code>, live <code>L</code> role badge, <code>+79.2 ms</code> anchor, and <code>+0.0 ms</code> flat error trace</sub></p>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/screenshots/dashboard-telemetry.png" alt="Live Network Verification and Drift Monitor" width="100%" />
+      <br />
+      <sub><b>04 · Live Telemetry &amp; Drift Monitor</b><br />Phone locked at <code>+1.5 ms</code>, PC WASAPI at <code>-0.5 ms</code> (0 underruns)</sub>
+    </td>
+  </tr>
+</table>
+
+### Zero-Install Mobile Browser Client
+
+<table>
+  <tr>
+    <td width="250" align="center" valign="middle">
+      <img src="docs/screenshots/mobile-client.jpg" alt="RoomStage Lite Mobile Browser Client" width="230" />
+    </td>
+    <td valign="middle">
+      <h4>Matching Swiss-Style Pocket Controller</h4>
+      <ul>
+        <li><b>Zero-Install Low-Latency Join</b>: Scan QR to launch <code>HTTPS · AudioWorklet</code> playback with <b>Background Keep-Alive</b> enabled by default for screen-lock &amp; background playback on iOS/Android.</li>
+        <li><b>Live Spatial Role Badge</b>: Displays the device's assigned role (e.g. <code>L</code> / <code>R</code> / <code>SUB ≤120Hz</code>) right in the header for effortless speaker placement.</li>
+        <li><b>Remote Media &amp; Master Volume</b>: Control host PC tracks (Play/Pause/Prev/Next) and unified whole-home volume directly from your phone.</li>
+        <li><b>Real-Time Error Trace</b>: Live <code>±25 ms</code> drift sparkline (locked around <code>+0.0 ms</code>) plus one-tap per-device diagnostic log export/upload.</li>
+      </ul>
     </td>
   </tr>
 </table>
@@ -67,6 +88,10 @@ flowchart LR
 
 ### 1. Unified-Path Pre-Playback Acoustic Calibration (ESS Log-Chirp + GCC-PHAT)
 
+<p align="center">
+  <img src="docs/assets/anim-acoustic-sync.svg" alt="Unified-Path Acoustic Calibration Animated Diagram" width="100%" />
+</p>
+
 Every playback endpoint carries opaque physical latency:
 
 $$T_{\text{physical}, i} = T_{\text{host\_schedule}} + T_{\text{net\_down}, i} + T_{\text{os\_buf}, i} + T_{\text{bt/dac}, i} + T_{\text{air}, i}$$
@@ -79,6 +104,10 @@ $$T_{\text{physical}, i} = T_{\text{host\_schedule}} + T_{\text{net\_down}, i} +
   Because all endpoints share one reference microphone baseline $T_{\text{mic\_base}}$ (either PC mic or HTTPS phone browser mic), the microphone's own latency cancels completely—and newly added devices can be calibrated individually without breaking existing alignment.
 
 ### 2. Long-Duration Drift Lock & Anchored `AudioWorklet` Playout
+
+<p align="center">
+  <img src="docs/assets/anim-drift-and-spatial.svg" alt="Anchored Drift Lock and Bit-Exact LR24 Crossover Animated Diagram" width="100%" />
+</p>
 
 Crystal oscillators across PCs, Bluetooth speakers, and phones naturally differ by 10–100 ppm (drifting 36–360 ms per hour if uncorrected). RoomStage Lite keeps every endpoint locked within **±0.5–2.0 ms** over hours of playback:
 

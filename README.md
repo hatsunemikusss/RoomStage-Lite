@@ -18,23 +18,44 @@
 
 ## 界面预览
 
+### 桌面端主控台（PyWebView + 系统托盘）
+
 <p align="center">
-  <img src="docs/screenshots/dashboard-overview.jpg" alt="RoomStage Lite 总览控制台 LIVE" width="96%" />
+  <img src="docs/screenshots/dashboard-overview.jpg" alt="RoomStage Lite 桌面总览控制台" width="100%" />
   <br />
-  <sub><b>桌面总览控制台（LIVE）</b>：统一共同目标延迟 <code>249.2 ms</code>、VB-CABLE 自动路由隔离、扫码接入与曲目/全局音量遥控</sub>
+  <sub><b>01 · 总览控制台（LIVE）</b> — 统一共同目标 <code>249.2 ms</code>、VB-CABLE 自动路由隔离、手机扫码接入与曲目/全局音量遥控</sub>
 </p>
 
 <table>
   <tr>
-    <td width="67%" valign="top">
+    <td width="50%" align="center" valign="top">
       <img src="docs/screenshots/dashboard-spatial.jpg" alt="多设备立体声与声场工作台" width="100%" />
-      <p align="center"><sub><b>多设备立体声与声场工作台</b>：2.0 / 2.1 / 5.1 预设、LR24 低音分频、粉红噪声响度平衡与 2D 声场图</sub></p>
-      <img src="docs/screenshots/dashboard-telemetry.png" alt="实时网络校验与漂移监控" width="100%" />
-      <p align="center"><sub><b>实时网络校验与漂移监控</b>：手机端实时误差 <code>+1.5 ms</code>、本机 WASAPI <code>-0.5 ms</code>（欠载 0），全矩阵绿色锁定</sub></p>
+      <br />
+      <sub><b>多设备立体声与声场工作台</b><br />2.0 / 2.1 / 5.1 预设、LR24 分频、粉红噪声 dB 校准与 2D 声场图</sub>
     </td>
-    <td width="33%" valign="top">
-      <img src="docs/screenshots/mobile-client.jpg" alt="手机浏览器端控制台" width="100%" />
-      <p align="center"><sub><b>手机浏览器端（免装 App）</b>：HTTPS <code>AudioWorklet</code>、实时声道徽章 <code>L · 左声道</code>、声学锚点 <code>+79.2 ms</code> 与 <code>+0.0 ms</code> 误差曲线</sub></p>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/screenshots/dashboard-telemetry.png" alt="实时网络校验与漂移监控" width="100%" />
+      <br />
+      <sub><b>04 · 实时网络校验与漂移监控</b><br />手机端 <code>+1.5 ms</code>、本机 WASAPI <code>-0.5 ms</code>（欠载 0）全锁定</sub>
+    </td>
+  </tr>
+</table>
+
+### 手机浏览器端（扫码即用 · 免安装 App）
+
+<table>
+  <tr>
+    <td width="250" align="center" valign="middle">
+      <img src="docs/screenshots/mobile-client.jpg" alt="RoomStage Lite 手机浏览器端" width="230" />
+    </td>
+    <td valign="middle">
+      <h4>与桌面端统一的瑞士极简口袋控制台</h4>
+      <ul>
+        <li><b>零安装低延迟接入</b>：扫码即启 <code>HTTPS · AudioWorklet</code> 音频线程，默认开启<b>后台保活兼容路由</b>（锁屏/切后台不断连）。</li>
+        <li><b>声道角色一目了然</b>：顶部实时徽章展示当前分配角色（如 <code>L · 左声道</code> / <code>SUB · 低音 ≤120Hz</code>），方便手持摆放定位。</li>
+        <li><b>反向遥控电脑与全局音量</b>：手机直接切歌、暂停并同步调节全屋所有设备的全局音量。</li>
+        <li><b>实时声学与误差遥测</b>：底部实时绘制 <code>±25 ms</code> 误差曲线（实测稳定贴合 <code>+0.0 ms</code>），支持一键导出或回传单设备诊断日志。</li>
+      </ul>
     </td>
   </tr>
 </table>
@@ -76,6 +97,10 @@ flowchart LR
 
 ### 1. 统一路径播放前声学对齐（ESS Log-Chirp + GCC-PHAT）
 
+<p align="center">
+  <img src="docs/assets/anim-acoustic-sync.svg" alt="统一路径播放前声学对齐动画示意" width="100%" />
+</p>
+
 为什么必须做“统一路径”声学标定？因为每台发声设备的真实物理延迟由多层黑盒链路叠加而成：
 
 $$T_{\text{physical}, i} = T_{\text{host\_schedule}} + T_{\text{net\_down}, i} + T_{\text{os\_buf}, i} + T_{\text{bt/dac}, i} + T_{\text{air}, i}$$
@@ -93,6 +118,10 @@ RoomStage Lite 在播放前执行全自动声学测距，将上述所有不可�
   - 参考麦克风同时支持 **Windows 本机麦克风** 与 **HTTPS 手机浏览器参考麦克风**（通过独立 `phone-mic-worklet.js` 上行采集）。
 
 ### 2. 播放中实时网络校验与长时零漂移锁定
+
+<p align="center">
+  <img src="docs/assets/anim-drift-and-spatial.svg" alt="长时晶振漂移锁定与跨端同相 LR24 分频动画示意" width="100%" />
+</p>
 
 声学标定解决的是“初始静态偏移”，而在长达数小时的连续播放中，真正决定会不会越听越飘的是**网络拥塞抖动**与**晶振频率偏差（不同设备的 48 kHz 晶振天然存在 10–100 ppm 频差，每小时可累积 36–360 ms 漂移）**。RoomStage Lite 通过四层机制彻底锁死漂移：
 
