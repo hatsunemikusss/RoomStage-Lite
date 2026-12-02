@@ -33,7 +33,7 @@
 - **Spatial Channel Splitting & LR24 Crossover**: Supports `L`, `R`, `SUB`, `C`, `SL`, `SR`, and `FULL` roles with adjustable `60–200 Hz` LR24 crossover, optional satellite high-pass filtering, instant `L ↔ R` swap, interactive 2D soundstage map, and automatic DSP bypass during calibration.
 - **Channel Test & dB Loudness Calibration**: One-shot `L / R / SUB / C / SL·SR` checks, full sweep, and continuous alternating equal-RMS pink noise (`L ↔ R` and `SUB ↔ Satellites`) paired with per-device `-12.0 ~ +6.0 dB` loudness trims.
 - **Swiss International Style UI & Media Remote**: Clean desktop PyWebView + system tray dashboard and matching pocket mobile client featuring synced **Global Master Volume** and **Windows Now-Playing Media Controls** (GSMTC + media-key fallback for Chrome, Edge, Spotify, Apple Music, NetEase, QQ Music, PotPlayer, etc.).
-- **Safe VB-CABLE Route Guard & Diagnostics**: Automatically isolates Windows default output to VB-CABLE during broadcast and restores the original speaker on stop, exit, or crash recovery; supports session-scoped logs, native Windows "Save As" (`.log / .zip / .json`), and single-device phone log export/upload.
+- **Safe VB-CABLE Auto-Detection, Route Guard & Diagnostics**: Automatically detects whether VB-CABLE is installed on startup (showing a guided install & re-check banner if missing), isolates Windows default output during broadcast, and restores the original speaker on stop, exit, or crash recovery; supports session-scoped logs, native Windows "Save As" (`.log / .zip / .json`), and single-device phone log export/upload.
 
 ---
 
@@ -74,7 +74,7 @@ python -m venv .venv
 ### Tests & Local Packaging
 
 ```powershell
-# Run 48 Python unit & protocol integration tests
+# Run 49 Python unit & protocol integration tests
 .\.venv\Scripts\python -m pytest -v tests/
 
 # Run JS clock filter, ADPCM, 1-hour anchor, and Python<->JS LR24 bit-exact parity tests
