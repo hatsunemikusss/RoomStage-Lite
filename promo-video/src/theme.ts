@@ -1,6 +1,6 @@
 export const FPS = 60;
-export const TOTAL_DURATION_S = 74;
-export const TOTAL_FRAMES = TOTAL_DURATION_S * FPS; // 4440 frames
+export const TOTAL_DURATION_S = 67;
+export const TOTAL_FRAMES = TOTAL_DURATION_S * FPS; // 4020 frames
 
 export const COLORS = {
   paper: '#f5f4f0',
@@ -52,13 +52,12 @@ export interface SceneTiming {
 }
 
 const RAW_SCENES: Array<{ id: string; num: string; label: string; startSec: number; durationSec: number }> = [
-  { id: 'hook', num: '01', label: 'IDLE DEVICES · ECHO PROBLEM', startSec: 0, durationSec: 7 },
-  { id: 'reveal', num: '02', label: 'ROOMSTAGE LITE', startSec: 7, durationSec: 6 },
-  { id: 'join', num: '03', label: 'SCAN & CONNECT IN SECONDS', startSec: 13, durationSec: 13 },
-  { id: 'align', num: '04', label: 'ONE-CLICK ACOUSTIC ALIGN', startSec: 26, durationSec: 11 },
-  { id: 'spatial', num: '05', label: 'WHOLE-HOME ↔ SPATIAL STEREO', startSec: 37, durationSec: 16 },
-  { id: 'mobile', num: '06', label: 'POCKET REMOTE & LOCK-SCREEN', startSec: 53, durationSec: 12 },
-  { id: 'outro', num: '07', label: 'FREE & OPEN SOURCE', startSec: 65, durationSec: 9 },
+  { id: 'reveal', num: '01', label: 'ROOMSTAGE LITE', startSec: 0, durationSec: 6 },
+  { id: 'join', num: '02', label: 'SCAN & CONNECT IN SECONDS', startSec: 6, durationSec: 13 },
+  { id: 'align', num: '03', label: 'ONE-CLICK ACOUSTIC ALIGN', startSec: 19, durationSec: 11 },
+  { id: 'spatial', num: '04', label: 'WHOLE-HOME ↔ SPATIAL STEREO', startSec: 30, durationSec: 16 },
+  { id: 'mobile', num: '05', label: 'POCKET REMOTE & KEEP-ALIVE', startSec: 46, durationSec: 12 },
+  { id: 'outro', num: '06', label: 'FREE & OPEN SOURCE', startSec: 58, durationSec: 9 },
 ];
 
 export const SCENES: SceneTiming[] = RAW_SCENES.map((s) => ({

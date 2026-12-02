@@ -14,7 +14,7 @@ export const Scene07FastOutro: React.FC<{ durationInFrames: number }> = ({ durat
   const inMontage = t < 3.4;
   const flashItems = [
     { num: '01', big: '零额外硬件成本', sub: '电脑 · 蓝牙音箱 · 闲置手机全盘活', dark: true },
-    { num: '02', big: '手机免装 App', sub: '扫码即连 · 息屏锁屏默认保活', dark: false },
+    { num: '02', big: '手机免装 App', sub: '扫码即连 · 息屏锁屏稳定后台保活', dark: false },
     { num: '03', big: '全屋 & 2.1 / 5.1', sub: '一声道一设备 · 粉红噪声一键校平响度', dark: true },
     { num: '04', big: '68 MB 绿色免装', sub: 'Windows 解压即用 · 完全免费开源', dark: false },
   ];

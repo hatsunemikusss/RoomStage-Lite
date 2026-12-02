@@ -132,7 +132,7 @@ export const SwissChromeFrame: React.FC<{
               color: fg,
             }}
           >
-            {sectionNum} / 07 · {sectionLabel}
+            {sectionNum} / 06 · {sectionLabel}
           </span>
         </div>
       </div>

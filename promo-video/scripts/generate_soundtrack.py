@@ -23,7 +23,7 @@ from roomstage.acoustic.dsp import generate_log_chirp
 from roomstage.audio.spatial_dsp import SpatialChannelProcessor
 
 SR = 48000
-DURATION_S = 74.0
+DURATION_S = 67.0
 TOTAL_SAMPLES = int(round(DURATION_S * SR))
 BPM = 128.0
 BEAT_S = 60.0 / BPM  # 0.46875 s
@@ -185,38 +185,22 @@ def build_soundtrack() -> np.ndarray:
         (36, [60, 64, 67, 71, 74]),  # Cmaj9
     ]
 
-    # ---------- SCENE 01 (0:00 - 0:07): Fast Hook — Audible Echo Clash -> Snap! ----------
-    t_d = np.arange(int(6.4 * SR), dtype=np.float64) / SR
-    drone = (0.09 * np.sin(2.0 * np.pi * midi_to_hz(36) * t_d) + 0.04 * np.sin(2.0 * np.pi * midi_to_hz(43) * t_d))
-    drone *= np.minimum(1.0, t_d / 0.5) * np.clip((6.3 - t_d) / 0.5, 0.0, 1.0)
-    _add(bgm, 0.0, drone.astype(np.float32), gain=0.9)
-
-    echo_hit = _swiss_click(1050.0, 0.020)
-    for bt in (0.9, 1.8, 2.7, 3.6, 4.5, 5.4):
-        _add(sfx, bt, _pan_stereo(echo_hit, -0.78), gain=0.45)
-        _add(sfx, bt + 0.135, _pan_stereo(echo_hit, +0.78), gain=0.40)
-        if bt >= 2.7:
-            _add(sfx, bt + 0.205, _pan_stereo(echo_hit, +0.15), gain=0.24)
-
-    # Quick riser into Scene 02 at 7.0s
-    _add(sfx, 6.45, _whoosh(rng, 0.52), gain=1.15)
-
-    # ---------- SCENES 02 - 06 (7.0s - 65.0s): Upbeat 128 BPM Modern Kinetic Groove ----------
+    # ---------- SCENES 01 - 05 (0.0s - 58.0s): Upbeat 128 BPM Modern Kinetic Groove ----------
     kick_s = _kick()
     clap_s = _clap(rng)
     hat_s = _hihat(rng, bright=False)
     hat_b = _hihat(rng, bright=True)
 
-    num_beats = int(round((65.0 - 7.0) / BEAT_S))  # ~124 beats
+    num_beats = int(round(58.0 / BEAT_S))  # ~124 beats
     for b in range(num_beats):
-        t_b = 7.0 + b * BEAT_S
+        t_b = b * BEAT_S
         bar = b // 4
         bi = b % 4
         chord_idx = (bar // 2) % len(chords)
         bass_m, notes = chords[chord_idx]
 
-        # Duck slightly during Scene 04 acoustic chirp window (28.0s - 34.8s)
-        in_chirp = 28.0 <= t_b < 34.8
+        # Duck slightly during Scene 03 acoustic chirp window (21.0s - 27.8s)
+        in_chirp = 21.0 <= t_b < 27.8
         g_scale = 0.38 if in_chirp else 1.0
 
         # Energetic 4-on-the-floor kick + crisp clap on 1 & 3
@@ -250,39 +234,39 @@ def build_soundtrack() -> np.ndarray:
                 _add(bgm, t_b + BEAT_S * 0.5, _pan_stereo(_synth_pluck(midi_to_hz(arp_m2), 0.22), 0.35 if (b % 2 == 0) else -0.35), gain=0.06)
 
     # ---------- SCENE TRANSITION WHOOSHES & INTERACTIVE UI CLICKS ----------
-    for wt in (12.85, 25.85, 36.85, 52.85, 64.85):
+    for wt in (5.85, 18.85, 29.85, 45.85, 57.85):
         _add(sfx, wt, _whoosh(rng, 0.26), gain=0.75)
 
-    # Scene 02 (7.0s): Zero-echo brand snap!
-    _add(sfx, 7.0, _swiss_click(1450.0, 0.022), gain=0.55)
-    _add(sfx, 7.0, _kick(0.32, 165.0, 46.0), gain=0.52)
+    # Scene 01 (0.0s): Crisp brand snap opening!
+    _add(sfx, 0.05, _swiss_click(1450.0, 0.022), gain=0.52)
+    _add(sfx, 0.05, _kick(0.32, 165.0, 46.0), gain=0.50)
 
-    # Scene 03 (13s - 26s): Interactive cursor clicks (check PC speaker, check BT, QR scan chime, phones connect!)
-    _add(sfx, 15.2, _ui_pop(1500.0), gain=0.45)  # Check Realtek
-    _add(sfx, 16.5, _ui_pop(1800.0), gain=0.45)  # Check Bluetooth
-    _add(sfx, 20.4, _synth_pluck(midi_to_hz(79), 0.35), gain=0.22)  # QR scan ping 1
-    _add(sfx, 20.55, _synth_pluck(midi_to_hz(84), 0.42), gain=0.22)  # QR scan ping 2
-    _add(sfx, 22.8, _ui_pop(2100.0), gain=0.42)  # Phone 1 joined
-    _add(sfx, 24.0, _ui_pop(2400.0), gain=0.42)  # Phone 2 joined
+    # Scene 02 (6s - 19s): Interactive cursor clicks (check PC speaker, check BT, QR scan chime, phones connect!)
+    _add(sfx, 8.2, _ui_pop(1500.0), gain=0.45)  # Check Realtek
+    _add(sfx, 9.5, _ui_pop(1800.0), gain=0.45)  # Check Bluetooth
+    _add(sfx, 13.4, _synth_pluck(midi_to_hz(79), 0.35), gain=0.22)  # QR scan ping 1
+    _add(sfx, 13.55, _synth_pluck(midi_to_hz(84), 0.42), gain=0.22)  # QR scan ping 2
+    _add(sfx, 15.8, _ui_pop(2100.0), gain=0.42)  # Phone 1 joined
+    _add(sfx, 17.0, _ui_pop(2400.0), gain=0.42)  # Phone 2 joined
 
-    # Scene 04 (26s - 37s): One-click align -> real ESS sweeps -> 3 crisp synchronized woodblock clicks!
-    _add(sfx, 27.2, _ui_pop(1900.0), gain=0.48)  # Click "一键声学对齐"
+    # Scene 03 (19s - 30s): One-click align -> real ESS sweeps -> 3 crisp synchronized woodblock clicks!
+    _add(sfx, 20.2, _ui_pop(1900.0), gain=0.48)  # Click "一键声学对齐"
     chirp = generate_log_chirp(sample_rate=SR, duration_s=0.22, f0=600.0, f1=6000.0, amplitude=0.20)
-    _add(sfx, 28.8, _pan_stereo(chirp, -0.50), gain=0.68)  # PC chirp
-    _add(sfx, 30.3, _pan_stereo(chirp, +0.50), gain=0.68)  # Phone chirp
-    _add(sfx, 31.8, _synth_pluck(midi_to_hz(84), 0.45), gain=0.22)  # Lock chime!
+    _add(sfx, 21.8, _pan_stereo(chirp, -0.50), gain=0.68)  # PC chirp
+    _add(sfx, 23.3, _pan_stereo(chirp, +0.50), gain=0.68)  # Phone chirp
+    _add(sfx, 24.8, _synth_pluck(midi_to_hz(84), 0.45), gain=0.22)  # Lock chime!
     v_click = _swiss_click(1240.0, 0.015)
-    for vt in (33.0, 33.47, 33.94):
+    for vt in (26.0, 26.47, 26.94):
         _add(sfx, vt, v_click, gain=0.55)
 
-    # Scene 05 (37s - 53s): Whole-Home -> 2.0 L/R pan -> 2.1 LR24 SUB crossover -> Pink noise balance!
-    _add(sfx, 40.2, _ui_pop(1850.0), gain=0.45)  # Switch to SPATIAL
-    # 2.0 L/R stereo sparkle showcase (41.0s - 44.5s)
-    for nt, m_n, p in ((41.2, 74, -0.90), (42.1, 79, +0.90), (43.0, 81, -0.90), (43.9, 86, +0.90)):
+    # Scene 04 (30s - 46s): Whole-Home -> 2.0 L/R pan -> 2.1 LR24 SUB crossover -> Pink noise balance!
+    _add(sfx, 33.2, _ui_pop(1850.0), gain=0.45)  # Switch to SPATIAL
+    # 2.0 L/R stereo sparkle showcase (34.0s - 37.5s)
+    for nt, m_n, p in ((34.2, 74, -0.90), (35.1, 79, +0.90), (36.0, 81, -0.90), (36.9, 86, +0.90)):
         _add(sfx, nt, _pan_stereo(_synth_pluck(midi_to_hz(m_n), 0.50), p), gain=0.26)
 
-    # 2.1 Real LR24 120Hz SUB showcase (44.8s - 48.6s)
-    i0, i1 = int(round(44.8 * SR)), int(round(48.6 * SR))
+    # 2.1 Real LR24 120Hz SUB showcase (37.8s - 41.6s)
+    i0, i1 = int(round(37.8 * SR)), int(round(41.6 * SR))
     seg = bgm[i0:i1].copy()
     sub_p = SpatialChannelProcessor(sample_rate=SR)
     sub_p.configure(mode="multi_stereo", role="SUB", has_sub=True, crossover_hz=120.0, satellite_hpf=True, sample_rate=SR)
@@ -297,22 +281,22 @@ def build_soundtrack() -> np.ndarray:
     sub_gain = np.where(t_seg < 2.0, 1.38, np.clip(1.38 - (t_seg - 2.0) * 0.25, 1.0, 1.38))[:, None]
     bgm[i0:i1] = sub_only * sub_gain + sat_st * sat_mix
 
-    # Pink noise L <-> R balance check (49.4s L, 50.6s R)
-    _add(sfx, 49.4, _pan_stereo(_band_pink_noise(rng, 0.85), -0.82), gain=0.42)
-    _add(sfx, 50.6, _pan_stereo(_band_pink_noise(rng, 0.85), +0.82), gain=0.42)
+    # Pink noise L <-> R balance check (42.4s L, 43.6s R)
+    _add(sfx, 42.4, _pan_stereo(_band_pink_noise(rng, 0.85), -0.82), gain=0.42)
+    _add(sfx, 43.6, _pan_stereo(_band_pink_noise(rng, 0.85), +0.82), gain=0.42)
 
-    # Scene 06 (53s - 65s): Mobile remote track skip + volume slide + screen lock click
-    _add(sfx, 56.2, _ui_pop(2050.0), gain=0.44)  # Tap "下一首"
-    _add(sfx, 59.0, _ui_pop(1700.0), gain=0.35)  # Drag volume
-    _add(sfx, 61.6, _swiss_click(1600.0, 0.014), gain=0.42)  # Phone screen lock click (music keeps playing!)
+    # Scene 05 (46s - 58s): Mobile remote track skip + volume slide + screen lock click
+    _add(sfx, 49.2, _ui_pop(2050.0), gain=0.44)  # Tap "下一首"
+    _add(sfx, 52.0, _ui_pop(1700.0), gain=0.35)  # Drag volume
+    _add(sfx, 54.6, _swiss_click(1600.0, 0.014), gain=0.42)  # Phone screen lock click (music keeps playing!)
 
-    # Scene 07 (65s - 74s): Energetic montage hits -> Lush warm resolving outro
-    for ht in (65.4, 66.2, 67.0, 67.8):
-        _add(sfx, ht, _ui_pop(1500.0 + (ht - 65.4) * 350.0), gain=0.38)
-    _add(bgm, 68.4, _warm_pad_chord([48, 60, 64, 67, 71, 74, 79], 5.4), gain=1.15)
-    _add(bgm, 68.4, _bass_pulse(midi_to_hz(36), 2.8), gain=0.38)
-    _add(sfx, 68.4, _kick(0.32, 150.0, 44.0), gain=0.46)
-    _add(sfx, 71.5, _swiss_click(1360.0, 0.018), gain=0.25)
+    # Scene 06 (58s - 67s): Energetic montage hits -> Lush warm resolving outro
+    for ht in (58.4, 59.2, 60.0, 60.8):
+        _add(sfx, ht, _ui_pop(1500.0 + (ht - 58.4) * 350.0), gain=0.38)
+    _add(bgm, 61.4, _warm_pad_chord([48, 60, 64, 67, 71, 74, 79], 5.4), gain=1.15)
+    _add(bgm, 61.4, _bass_pulse(midi_to_hz(36), 2.8), gain=0.38)
+    _add(sfx, 61.4, _kick(0.32, 150.0, 44.0), gain=0.46)
+    _add(sfx, 64.5, _swiss_click(1360.0, 0.018), gain=0.25)
 
     # Master mix with gentle soft limiter & clean fades
     mix = bgm + sfx

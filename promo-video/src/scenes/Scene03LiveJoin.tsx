@@ -43,19 +43,17 @@ export const Scene03LiveJoin: React.FC<{ durationInFrames: number }> = ({ durati
   const rotY = interpolate(camIntro, [0, 1], [-8, -4]) + panToQr * 8 - pullOut * 4;
   const rotX = interpolate(camIntro, [0, 1], [6, 2.5]) - pullOut * 2.5;
 
-  // Live cursor path inside 1280x780 desktop space
+  // Pixel-exact cursor path inside 1280x780 desktop space:
+  // Checkbox 1 (扬声器): (246, 260) | Checkbox 2 (小爱蓝牙音箱): (246, 305)
+  // Hide cursor cleanly after clicking Checkbox 2 so it never floats aimlessly during QR scan!
   const curX =
     frame < 132
-      ? interpolate(frame, [40, 128], [460, 240], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
-      : frame < 210
-        ? interpolate(frame, [145, 206], [240, 240], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
-        : interpolate(frame, [230, 340], [240, 880], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+      ? interpolate(frame, [40, 128], [410, 242], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
+      : 242;
   const curY =
     frame < 132
-      ? interpolate(frame, [40, 128], [520, 405], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
-      : frame < 210
-        ? interpolate(frame, [145, 206], [405, 452], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
-        : interpolate(frame, [230, 340], [452, 430], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+      ? interpolate(frame, [40, 128], [390, 257], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
+      : interpolate(frame, [145, 206], [257, 302], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
 
   const phaseText =
     frame < 310
@@ -143,7 +141,7 @@ export const Scene03LiveJoin: React.FC<{ durationInFrames: number }> = ({ durati
                   x={curX}
                   y={curY}
                   clickAtFrames={[132, 210]}
-                  visible={frame >= 35 && frame < 520}
+                  visible={frame >= 35 && frame < 265}
                 />
               }
             />

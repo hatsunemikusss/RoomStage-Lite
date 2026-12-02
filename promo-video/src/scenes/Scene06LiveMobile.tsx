@@ -11,7 +11,7 @@ export const Scene06LiveMobile: React.FC<{ durationInFrames: number }> = ({ dura
   const isPortrait = height > width;
   const t = frame / fps;
 
-  // Scene starts at global 53.0s (duration 12s):
+  // Scene starts at global 46.0s (duration 12s):
   // 0.0-3.2s: Phone floats in -> tap "下一首" at t=3.2s (f192) -> song switches live!
   // 5.8-7.4s: Drag Global Volume slider 68% -> 92%!
   // 8.6-12.0s: Lock screen drops cleanly -> music keeps bouncing in background keep-alive!
@@ -30,15 +30,16 @@ export const Scene06LiveMobile: React.FC<{ durationInFrames: number }> = ({ dura
   const rotX = interpolate(t, [0, 12], [4, -2]);
   const beat = 0.5 + 0.5 * Math.sin(t * Math.PI * (128 / 30));
 
-  // Cursor inside 364x704 inner mobile screen
+  // Pixel-exact cursor inside 364x704 inner mobile screen:
+  // "下一首 ⏭": (296, 382) | Global Volume slider thumb: (226, 422) -> (274, 422)
   const curX =
     t < 4.5
-      ? interpolate(t, [1.8, 3.1], [190, 295], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
-      : interpolate(t, [5.2, 5.8, 7.6], [295, 224, 275], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+      ? interpolate(t, [1.8, 3.1], [190, 292], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
+      : interpolate(t, [5.2, 5.8, 7.6], [292, 222, 270], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
   const curY =
     t < 4.5
-      ? interpolate(t, [1.8, 3.1], [470, 386], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
-      : interpolate(t, [5.2, 5.8], [386, 434], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+      ? interpolate(t, [1.8, 3.1], [470, 379], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
+      : interpolate(t, [5.2, 5.8], [379, 419], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
 
   const cards = [
     {
@@ -57,7 +58,7 @@ export const Scene06LiveMobile: React.FC<{ durationInFrames: number }> = ({ dura
     },
     {
       num: '03',
-      title: '后台保活默认开启',
+      title: '支持后台保活',
       desc: '息屏放进兜里、切去聊微信，音乐照样丝滑稳播不断连。',
       active: t >= 8.5,
       delay: 58,

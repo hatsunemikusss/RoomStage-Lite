@@ -116,7 +116,7 @@ export const LiveMobileUI: React.FC<LiveMobileProps> = ({
             <div style={{ width: 15, height: 15, background: COLORS.ink, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 900 }}>
               ✓
             </div>
-            <span style={{ fontWeight: 700 }}>后台保活已默认开启（锁屏不断连）</span>
+            <span style={{ fontWeight: 700 }}>后台保活兼容路由（锁屏/切后台不断连）</span>
           </div>
         </div>
 

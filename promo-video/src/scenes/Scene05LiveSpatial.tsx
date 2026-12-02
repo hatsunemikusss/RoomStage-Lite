@@ -55,24 +55,29 @@ export const Scene05LiveSpatial: React.FC<{ durationInFrames: number }> = ({ dur
   const rotY = -3 + zoomSpatial * 5 - focusStage * 6 + focusLoudness * 8;
   const rotX = 4 - zoomSpatial * 2;
 
-  // Live cursor path inside 1280x780 desktop UI
-  let curX = 1120;
-  let curY = 205;
-  if (t < 3.4) {
-    curX = interpolate(t, [1.5, 3.1], [860, 1140], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
-    curY = interpolate(t, [1.5, 3.1], [300, 198], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
-  } else if (t < 7.8) {
-    curX = interpolate(t, [6.4, 7.5], [1140, 355], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
-    curY = interpolate(t, [6.4, 7.5], [198, 250], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
-  } else if (t < 11.8) {
-    curX = interpolate(t, [9.2, 10.3], [355, 430], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
-    curY = 250;
+  // Pixel-exact cursor path inside 1280x780 desktop UI:
+  // "多设备立体声·SPATIAL": (1165, 166) | "2.1 重低音": (342, 214) | "5.1 影院": (412, 214)
+  // "左↔右交替校响": (278, 249) | dB slider thumb: (609, 299) -> (659, 299)
+  let curX = 1161;
+  let curY = 163;
+  if (t < 3.5) {
+    curX = interpolate(t, [1.5, 3.1], [860, 1161], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+    curY = interpolate(t, [1.5, 3.1], [270, 163], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  } else if (t < 7.9) {
+    curX = interpolate(t, [6.4, 7.5], [1161, 338], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+    curY = interpolate(t, [6.4, 7.5], [163, 211], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  } else if (t < 10.7) {
+    curX = interpolate(t, [9.3, 10.3], [338, 408], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+    curY = 211;
+  } else if (t < 12.4) {
+    curX = interpolate(t, [11.2, 12.1], [408, 274], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+    curY = interpolate(t, [11.2, 12.1], [211, 246], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
   } else if (t < 12.8) {
-    curX = interpolate(t, [11.8, 12.6], [430, 560], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
-    curY = interpolate(t, [11.8, 12.6], [250, 326], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+    curX = interpolate(t, [12.4, 12.8], [274, 593], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+    curY = interpolate(t, [12.4, 12.8], [246, 281], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
   } else {
-    curX = interpolate(t, [12.8, 14.8], [560, 610], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
-    curY = 326;
+    curX = interpolate(t, [12.8, 14.8], [593, 641], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+    curY = 281;
   }
 
   const caption =
