@@ -54,3 +54,8 @@ config.json
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Promo video build artifacts & node dependencies
+promo-video/node_modules/
+promo-video/out/
+promo-video/public/audio/soundtrack.wav
