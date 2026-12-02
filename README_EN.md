@@ -16,23 +16,103 @@
 
 ---
 
-## Overview
+## Screenshots
 
-**RoomStage Lite** (*全屋声场青春版*) is a local-first, zero-cloud Windows multi-device audio synchronization and spatial playback suite. It combines:
+<p align="center">
+  <img src="docs/screenshots/dashboard-overview.jpg" alt="RoomStage Lite Overview Dashboard" width="96%" />
+  <br />
+  <sub><b>Desktop Overview (LIVE)</b>: Unified <code>249.2 ms</code> common target, automatic VB-CABLE isolation, QR join, and synced media / master volume controls</sub>
+</p>
 
-1. **Unified-Path Pre-Playback Acoustic Calibration (ESS Log-Chirp + GCC-PHAT)**: Before playback starts, every PC output, Bluetooth speaker, and LAN mobile browser plays sweep probes through the *exact same live playout pipeline*, measured by either a PC microphone or a phone browser microphone. This algebraically cancels DAC latency, Bluetooth codec delay, Wi-Fi asymmetry, and microphone latency.
-2. **Real-Time Network Clock Verification & Drift Lock**: Phones run a minimum-RTT envelope + Theil-Sen drift filter, a current-time anchored clock bridge (preventing long-session drift jumps), and an `AudioWorklet` dual-zone PI micro-resampler (±0.8% inaudible pitch-transparent rate tracking) for ±1–2 ms long-duration stability.
-3. **Whole-Home Stereo & Multi-Device Spatial Modes**: Switch live without interrupting playback between **Whole-Home Stereo** (all devices play full L+R) and **Multi-Device Spatial Stereo** (`2.0 L/R`, `2.1 L/R/SUB`, `3.0 L/C/R`, `4.0 Surround`, `5.1 Cinema`, or custom per-device roles) powered by sample-identical Python/JS **4th-order Linkwitz-Riley (LR24, 24 dB/oct)** phase-coherent crossovers and **equal-RMS band-limited pink noise loudness matching** (`-12.0 to +6.0 dB` per device).
+<table>
+  <tr>
+    <td width="67%" valign="top">
+      <img src="docs/screenshots/dashboard-spatial.jpg" alt="Multi-Device Spatial Stereo Workbench" width="100%" />
+      <p align="center"><sub><b>Spatial Stereo Workbench</b>: 2.0 / 2.1 / 5.1 presets, LR24 crossover, pink-noise loudness matching, and 2D stage map</sub></p>
+      <img src="docs/screenshots/dashboard-telemetry.png" alt="Live Network Verification and Drift Monitor" width="100%" />
+      <p align="center"><sub><b>Live Telemetry & Drift Monitor</b>: Phone locked at <code>+1.5 ms</code>, local WASAPI at <code>-0.5 ms</code> (0 underruns)</sub></p>
+    </td>
+    <td width="33%" valign="top">
+      <img src="docs/screenshots/mobile-client.jpg" alt="Mobile Browser Client" width="100%" />
+      <p align="center"><sub><b>Zero-Install Mobile Client</b>: HTTPS <code>AudioWorklet</code>, live <code>L</code> role badge, <code>+79.2 ms</code> anchor, and <code>+0.0 ms</code> flat error trace</sub></p>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Synchronization Architecture & Technical Deep Dive
+
+Pure network audio streaming can only measure packet round-trip time (RTT); it cannot observe Bluetooth codec latency (120–260 ms), mobile browser/OS audio pipeline buffers, DAC hardware delay, or asymmetric Wi-Fi routes. **RoomStage Lite** solves both initial offset and long-duration clock drift with a **two-stage Acoustic-Anchored + Network-Locked** architecture:
+
+```mermaid
+flowchart LR
+    SYS["Windows System Audio<br/>(VB-CABLE Isolated)"] --> CAP["WASAPI 48kHz Capture<br/>20ms Frames"]
+    CAP --> RING["MasterTimeline Ring Buffer<br/>(4.0s Stereo 48kHz)"]
+
+    RING --> LOCAL["Multi-Output Local WASAPI<br/>Per-Device Fractional Reader + PI"]
+    RING --> ENC["0ms-Lookahead Encoder<br/>PCM16 / Stereo IMA-ADPCM"]
+    ENC --> WS["LAN WSS / WS<br/>Host Master Timestamps"]
+
+    WS --> CLK["Mobile Clock Engine<br/>Min-25% RTT + Theil-Sen<br/>+ Anchored Clock Bridge"]
+    CLK --> WORKLET["AudioWorklet Thread<br/>Dual-Zone PI Resampler (±0.8%)"]
+
+    LOCAL --> LR1["Local LR24 Crossover & dB Trim"]
+    WORKLET --> LR2["Client LR24 Crossover & dB Trim"]
+
+    MIC["Reference Mic<br/>(PC Mic / HTTPS Phone Mic)"] -. "ESS Log-Chirp + GCC-PHAT<br/>Measure Real Delay & Anchor Δ" .-> COORD["Global Sync Coordinator<br/>T_common = max(base) + margin"]
+    COORD -. "Target Delay" .-> LOCAL
+    COORD -. "Target Delay + Anchor Δ" .-> WORKLET
+```
+
+### 1. Unified-Path Pre-Playback Acoustic Calibration (ESS Log-Chirp + GCC-PHAT)
+
+Every playback endpoint carries opaque physical latency:
+
+$$T_{\text{physical}, i} = T_{\text{host\_schedule}} + T_{\text{net\_down}, i} + T_{\text{os\_buf}, i} + T_{\text{bt/dac}, i} + T_{\text{air}, i}$$
+
+- **600–6000 Hz Exponential Sine Sweep (ESS Log-Chirp)**: Avoids room low-frequency modes and 50/60 Hz mains hum while preserving sharp temporal resolution.
+- **Band-Limited GCC-PHAT + Direct-Sound First-Peak Lock**: Frequency-domain phase weighting sharpens the impulse peak, while an adaptive early-peak threshold locks onto the **direct arrival** even when strong wall/desk reflections exceed direct-path amplitude (`0.00 ms` error under strong simulated reflections).
+- **Sub-Sample Parabolic Interpolation + Multi-Burst Median**: 3-point parabolic fitting achieves sub-sample accuracy at 48 kHz across multiple bursts per device with MAD spread confidence scoring.
+- **Unified-Path Anchoring & Mic Latency Cancellation**: Calibration probes flow through the **exact same `MasterTimeline` → `WebSocket` → `AudioWorklet` playout pipeline** (using a fixed calibration delay $D_{\text{calib}}$). The hidden hardware/asymmetry anchor for each phone is solved algebraically as:
+  $$\Delta_{\text{anchor}, i} = T_{\text{meas}, i} - D_{\text{calib}} - T_{\text{mic\_base}}$$
+  Because all endpoints share one reference microphone baseline $T_{\text{mic\_base}}$ (either PC mic or HTTPS phone browser mic), the microphone's own latency cancels completely—and newly added devices can be calibrated individually without breaking existing alignment.
+
+### 2. Long-Duration Drift Lock & Anchored `AudioWorklet` Playout
+
+Crystal oscillators across PCs, Bluetooth speakers, and phones naturally differ by 10–100 ppm (drifting 36–360 ms per hour if uncorrected). RoomStage Lite keeps every endpoint locked within **±0.5–2.0 ms** over hours of playback:
+
+1. **Min-25% RTT Envelope + Theil-Sen Drift Filter**: Discards Wi-Fi congestion spikes by keeping only the lowest-RTT quartile in the sliding window and estimating relative clock skew via robust non-parametric Theil-Sen regression (`-0.155 ms` error under 25% injected 35–115 ms congestion bursts).
+2. **Current-Time Anchored Clock Bridge**: Dynamically anchors `AudioContext.currentTime` to the filtered live host clock at *present time* rather than extrapolating from session start—eliminating long-session sawtooth drift and hard resync jumps (**`0.1577 ms` max error** across a simulated 1-hour session).
+3. **Dual-Zone Pitch-Transparent PI Micro-Resampling**: Both the phone `AudioWorklet` (±0.8% rate trim) and each local Windows WASAPI output (±0.5% fractional reader) smoothly absorb jitter and crystal skew without audible pitch shifts or frame drops.
+4. **Global Common Target $T_{\text{common}}$**: Dynamically aligns all devices to $T_{\text{common}} = \max_i(T_{\text{base}, i}) + M_{\text{safety}}$ (default 60 ms headroom).
+
+### 3. Zero-Bandwidth-Overhead Bit-Exact LR24 Spatial Crossover & Loudness Matching
+
+- **Single Stereo Stream, Per-Device Local DSP**: Switching between **Whole-Home Stereo** (`ALL FULL`) and **Multi-Device Spatial Stereo** (`2.0 / 2.1 / 3.0 / 4.0 / 5.1` across `L / R / SUB / C / SL / SR / FULL`) adds **zero extra LAN bandwidth and zero extra latency**.
+- **Sample-Identical Python ↔ JS LR24 (24 dB/oct)**: Both desktop WASAPI outputs (`spatial_dsp.py`) and mobile players (`audio-worklet.js` / `fallback-player.js`) implement identical cascaded $Q = \sqrt{0.5}$ Linkwitz-Riley 4th-order filters (`0.00e+0` max sample error between Python and JS), ensuring phase-coherent summing at the crossover (`60–200 Hz`) between a PC subwoofer and mobile satellites.
+- **Equal-RMS Pink Noise Loudness Matching**: Built-in alternating band-limited pink noise (`L ↔ R` and `SUB ↔ Satellites`) paired with `-12.0 to +6.0 dB` per-device loudness trims balances speakers of wildly different sensitivities.
+- **0 ms-Lookahead Stateless Stereo IMA-ADPCM**: Optional 4:1 compression (bit-exact Python encoder ↔ JS decoder, SNR > 35 dB) cuts LAN Wi-Fi traffic by 75% with zero frame-loss propagation.
+
+### Verified Engineering Benchmarks
+
+| Verification Area | Measured Result | Test Suite |
+| :--- | :--- | :--- |
+| **Acoustic Alignment (Noise + Reflections)** | `< 0.35 ms` noisy error; **`0.00 ms`** under strong reflections | `tests/test_acoustic_dsp.py` |
+| **Bluetooth × Wi-Fi Asymmetry Matrix** | **`< 0.25 ms`** $\Delta_{\text{anchor}}$ residual across 9 scenarios | `tests/test_sync_math.py` |
+| **Burst-Congestion Clock Filter** | **`-0.155 ms`** error under 25% 35–115 ms bursts | `tests/test_js_sync.mjs` |
+| **1-Hour Anchored Clock Bridge** | **`0.1577 ms`** max error over 3600 s | `tests/test_js_sync.mjs` |
+| **Python ↔ JS LR24 Parity** | **`0.00e+0`** max sample delta; `< -120 dB` L/R crosstalk | `tests/test_spatial_dsp.py` & `test_js_sync.mjs` |
+| **Live Hardware Run (Screenshots Above)** | iPhone `AudioWorklet` **`+0.0 to +1.5 ms`**; PC WASAPI **`-0.5 ms`** (`0` underruns) | Live Telemetry Dashboard |
 
 ---
 
 ## Key Features
 
-- **Hybrid PC + Zero-Install Phone Matrix**: Simultaneously drive multiple Windows WASAPI render endpoints (onboard speakers, Bluetooth speakers, headphones, HDMI audio) alongside multiple iOS/Android phones joined via QR code in any modern browser.
-- **Per-Device Acoustic Workbench**: Calibrate all devices at once, a selected subset, or a single device against a shared microphone baseline; verify alignment by ear with 3-beat full-matrix verification clicks and single-device test tones.
-- **Spatial Channel Splitting & LR24 Crossover**: Supports `L`, `R`, `SUB`, `C`, `SL`, `SR`, and `FULL` roles with adjustable `60–200 Hz` LR24 crossover, optional satellite high-pass filtering, instant `L ↔ R` swap, interactive 2D soundstage map, and automatic DSP bypass during calibration.
-- **Channel Test & dB Loudness Calibration**: One-shot `L / R / SUB / C / SL·SR` checks, full sweep, and continuous alternating equal-RMS pink noise (`L ↔ R` and `SUB ↔ Satellites`) paired with per-device `-12.0 ~ +6.0 dB` loudness trims.
-- **Swiss International Style UI & Media Remote**: Clean desktop PyWebView + system tray dashboard and matching pocket mobile client featuring synced **Global Master Volume** and **Windows Now-Playing Media Controls** (GSMTC + media-key fallback for Chrome, Edge, Spotify, Apple Music, NetEase, QQ Music, PotPlayer, etc.).
+- **Hybrid PC + Zero-Install Phone Matrix**: Simultaneously drive multiple Windows WASAPI render endpoints alongside multiple iOS/Android phones joined via QR code.
+- **Per-Device Acoustic Workbench**: Calibrate all devices, a subset, or a single newly added device against a shared microphone baseline; verify by ear with 3-beat sync clicks and per-device test tones.
+- **Spatial Stereo & Loudness Calibration**: `2.0 / 2.1 / 3.0 / 4.0 / Dual Stereo / 5.1` presets, instant `L ↔ R` swap, 2D live stage map, channel sweep, and continuous equal-RMS pink noise dB matching.
+- **Swiss International UI & Media Remote**: Desktop PyWebView + system tray + matching pocket mobile client with synced **Global Master Volume** and **Windows Now-Playing Media Controls** (GSMTC + media-key fallback).
 - **Safe VB-CABLE Auto-Detection, Route Guard & Diagnostics**: Automatically detects whether VB-CABLE is installed on startup (showing a guided install & re-check banner if missing), isolates Windows default output during broadcast, and restores the original speaker on stop, exit, or crash recovery; supports session-scoped logs, native Windows "Save As" (`.log / .zip / .json`), and single-device phone log export/upload.
 
 ---
@@ -40,7 +120,7 @@
 ## Quick Start (Windows Portable Release)
 
 1. Download the latest `RoomStage-Lite-v1.0.0-win64.zip` from [**Releases**](https://github.com/hatsunemikusss/RoomStage-Lite/releases) and extract it.
-2. Install the free [VB-Audio Virtual Cable](https://vb-audio.com/Cable/) driver (recommended for echo-free Windows system audio loopback).
+2. Install the free [VB-Audio Virtual Cable](https://vb-audio.com/Cable/) driver (recommended for echo-free Windows system audio loopback; the app also auto-detects it on startup).
 3. Launch `RoomStageLite.exe`:
    - Select your local PC outputs and scan the **HTTPS QR code** on your phones (tap **Start Listening**).
    - Click **One-Click Acoustic Calibration** to measure real physical delays.
