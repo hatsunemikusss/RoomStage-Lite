@@ -1,5 +1,9 @@
 <div align="center">
 
+<img src="docs/assets/hero-banner.png" alt="RoomStage Lite · 全屋声场青春版" width="100%" />
+
+<br />
+
 # RoomStage Lite · 全屋声场青春版
 
 **零额外硬件成本，把手边的电脑音箱、蓝牙音箱与手机变成亚毫秒同步的全屋音响 / 2.0 / 2.1 / 5.1 立体声系统**
@@ -16,7 +20,38 @@
 
 ---
 
-## 界面预览
+## 核心功能动态演示
+
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/assets/demo-join.gif" alt="多设备勾选与手机免装扫码接入" width="100%" />
+      <br />
+      <sub><b>01 · 多设备勾选 &amp; 手机扫码免装接入</b><br />电脑音箱、蓝牙音箱勾选即入列；手机浏览器扫一扫秒变无线同步音箱，自动隔离 VB-CABLE 告别回声</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/assets/demo-align.gif" alt="一键声学对齐全过程" width="100%" />
+      <br />
+      <sub><b>02 · 点一下自动听声对齐，零回声合拍</b><br />电脑麦或手机麦自动测算每台设备真实物理延迟，蓝牙 189 ms 与多台手机全屋瞬间齐拍</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/assets/demo-spatial.gif" alt="全屋音响与 2.0 / 2.1 / 5.1 多设备立体声切换与响度校平" width="100%" />
+      <br />
+      <sub><b>03 · 全屋音响 ↔ 2.0 / 2.1 / 5.1 立体声 &amp; 粉红噪声校响</b><br />单流零额外带宽实时分频，电脑当低音炮、手机当左右/环绕卫星箱，听着测试音一拖校平音量</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/assets/demo-mobile.gif" alt="手机端反向切歌遥控、全局音量与息屏后台保活" width="100%" />
+      <br />
+      <sub><b>04 · 既是无线音箱，更是掌上全屋遥控器</b><br />躺在沙发直接切歌、一指同步全屋全局音量，支持息屏与切后台稳定保活</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 实机运行截图
 
 ### 桌面端主控台（PyWebView + 系统托盘）
 
@@ -36,7 +71,7 @@
     <td width="50%" align="center" valign="top">
       <img src="docs/screenshots/dashboard-telemetry.png" alt="实时网络校验与漂移监控" width="100%" />
       <br />
-      <sub><b>04 · 实时网络校验与漂移监控</b><br />手机端 <code>+1.3 ms</code>（<code>+0 ppm</code>）、本机 WASAPI <code>+0.7 ms</code>（欠载 0）全锁定</sub>
+      <sub><b>04 · 实时网络校验与漂移监控</b><br />手机端实测锁定 <code>+1.3 ms</code>（<code>+0 ppm</code>）、本机 WASAPI <code>+0.7 ms</code>（欠载 0）</sub>
     </td>
   </tr>
 </table>
@@ -51,7 +86,7 @@
     <td valign="middle">
       <h4>与桌面端统一的瑞士极简口袋控制台</h4>
       <ul>
-        <li><b>零安装低延迟接入</b>：扫码即启 <code>HTTPS · AudioWorklet</code> 音频线程，默认开启<b>后台保活兼容路由</b>（锁屏/切后台不断连）。</li>
+        <li><b>零安装低延迟接入</b>：扫码即启 <code>HTTPS · AudioWorklet</code> 音频线程，支持<b>后台保活兼容路由</b>（锁屏/切后台不断连）。</li>
         <li><b>声道角色一目了然</b>：顶部实时徽章展示当前分配角色（如 <code>L · 左声道</code> / <code>SUB · 低音 ≤120Hz</code>），方便手持摆放定位。</li>
         <li><b>反向遥控电脑与全局音量</b>：手机直接切歌、暂停并同步调节全屋所有设备的全局音量。</li>
         <li><b>实时声学与误差遥测</b>：底部实时展示声学锚点 <code>+125.3 ms</code> 与 <code>±25 ms</code> 误差曲线（实测锁定 <code>+1.0 ms</code>），支持一键导出或回传单设备诊断日志。</li>

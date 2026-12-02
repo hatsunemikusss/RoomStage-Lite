@@ -1,5 +1,9 @@
 <div align="center">
 
+<img src="docs/assets/hero-banner.png" alt="RoomStage Lite" width="100%" />
+
+<br />
+
 # RoomStage Lite
 
 **Turn your existing PC speakers, Bluetooth speakers, and spare phones into a sub-millisecond synchronized whole-home or 2.0 / 2.1 / 5.1 spatial audio system — with zero extra hardware.**
@@ -16,7 +20,38 @@
 
 ---
 
-## Screenshots
+## Feature Walkthrough
+
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/assets/demo-join.gif" alt="Multi-device selection and zero-install QR mobile join" width="100%" />
+      <br />
+      <sub><b>01 · Multi-Output Select &amp; Zero-Install QR Join</b><br />Check PC &amp; Bluetooth speakers to add them, scan the HTTPS QR code on any phone to join in seconds, with automatic VB-CABLE echo isolation</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/assets/demo-align.gif" alt="One-click acoustic calibration converging all devices" width="100%" />
+      <br />
+      <sub><b>02 · One-Click Acoustic Alignment, Zero Echo</b><br />Automatically measures real physical delay via PC or phone mic — absorbing 189 ms Bluetooth and mobile buffer offsets into one locked beat</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/assets/demo-spatial.gif" alt="Whole-home to 2.0 / 2.1 / 5.1 spatial stereo and pink noise dB matching" width="100%" />
+      <br />
+      <sub><b>03 · Whole-Home ↔ 2.0 / 2.1 / 5.1 Spatial &amp; Pink-Noise Trim</b><br />Single-stream LR24 crossover turns your PC into a subwoofer and phones into crisp L/R/surround satellites, balanced via alternating pink noise</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/assets/demo-mobile.gif" alt="Phone remote track control, master volume slider and lock-screen keep-alive" width="100%" />
+      <br />
+      <sub><b>04 · Wireless Speaker + Pocket Whole-Home Remote</b><br />Skip PC tracks, slide unified whole-home volume from the couch, and keep playing seamlessly with screen-lock background keep-alive</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Live Hardware Screenshots
 
 ### Desktop Dashboard (PyWebView + System Tray)
 
@@ -51,7 +86,7 @@
     <td valign="middle">
       <h4>Matching Swiss-Style Pocket Controller</h4>
       <ul>
-        <li><b>Zero-Install Low-Latency Join</b>: Scan QR to launch <code>HTTPS · AudioWorklet</code> playback with <b>Background Keep-Alive</b> enabled by default for screen-lock &amp; background playback on iOS/Android.</li>
+        <li><b>Zero-Install Low-Latency Join</b>: Scan QR to launch <code>HTTPS · AudioWorklet</code> playback with <b>Background Keep-Alive</b> support for screen-lock &amp; background playback on iOS/Android.</li>
         <li><b>Live Spatial Role Badge</b>: Displays the device's assigned role (e.g. <code>L</code> / <code>R</code> / <code>SUB ≤120Hz</code>) right in the header for effortless speaker placement.</li>
         <li><b>Remote Media &amp; Master Volume</b>: Control host PC tracks (Play/Pause/Prev/Next) and unified whole-home volume directly from your phone.</li>
         <li><b>Real-Time Error Trace</b>: Live acoustic anchor (<code>+125.3 ms</code>) &amp; <code>±25 ms</code> drift sparkline (locked at <code>+1.0 ms</code>) plus one-tap per-device diagnostic log export/upload.</li>
