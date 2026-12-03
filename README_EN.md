@@ -129,14 +129,20 @@ flowchart LR
 
 Every playback endpoint carries opaque physical latency:
 
-$$T_{\text{physical}, i} = T_{\text{host\_schedule}} + T_{\text{net\_down}, i} + T_{\text{os\_buf}, i} + T_{\text{bt/dac}, i} + T_{\text{air}, i}$$
+$$
+T_{\text{physical}, i} = T_{\text{host-schedule}} + T_{\text{net-down}, i} + T_{\text{os-buf}, i} + T_{\text{bt/dac}, i} + T_{\text{air}, i}
+$$
 
 - **600–6000 Hz Exponential Sine Sweep (ESS Log-Chirp)**: Avoids room low-frequency modes and 50/60 Hz mains hum while preserving sharp temporal resolution.
 - **Band-Limited GCC-PHAT + Direct-Sound First-Peak Lock**: Frequency-domain phase weighting sharpens the impulse peak, while an adaptive early-peak threshold locks onto the **direct arrival** even when strong wall/desk reflections exceed direct-path amplitude (`0.00 ms` error under strong simulated reflections).
 - **Sub-Sample Parabolic Interpolation + Multi-Burst Median**: 3-point parabolic fitting achieves sub-sample accuracy at 48 kHz across multiple bursts per device with MAD spread confidence scoring.
 - **Unified-Path Anchoring & Mic Latency Cancellation**: Calibration probes flow through the **exact same `MasterTimeline` → `WebSocket` → `AudioWorklet` playout pipeline** (using a fixed calibration delay $D_{\text{calib}}$). The hidden hardware/asymmetry anchor for each phone is solved algebraically as:
-  $$\Delta_{\text{anchor}, i} = T_{\text{meas}, i} - D_{\text{calib}} - T_{\text{mic\_base}}$$
-  Because all endpoints share one reference microphone baseline $T_{\text{mic\_base}}$ (either PC mic or HTTPS phone browser mic), the microphone's own latency cancels completely—and newly added devices can be calibrated individually without breaking existing alignment.
+
+  $$
+  \Delta_{\text{anchor}, i} = T_{\text{meas}, i} - D_{\text{calib}} - T_{\text{mic-base}}
+  $$
+
+  Because all endpoints share one reference microphone baseline $T_{\text{mic-base}}$ (either PC mic or HTTPS phone browser mic), the microphone's own latency cancels completely—and newly added devices can be calibrated individually without breaking existing alignment.
 
 ### 2. Long-Duration Drift Lock & Anchored `AudioWorklet` Playout
 

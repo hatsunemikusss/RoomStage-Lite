@@ -138,7 +138,9 @@ flowchart LR
 
 为什么必须做“统一路径”声学标定？因为每台发声设备的真实物理延迟由多层黑盒链路叠加而成：
 
-$$T_{\text{physical}, i} = T_{\text{host\_schedule}} + T_{\text{net\_down}, i} + T_{\text{os\_buf}, i} + T_{\text{bt/dac}, i} + T_{\text{air}, i}$$
+$$
+T_{\text{physical}, i} = T_{\text{host-schedule}} + T_{\text{net-down}, i} + T_{\text{os-buf}, i} + T_{\text{bt/dac}, i} + T_{\text{air}, i}
+$$
 
 RoomStage Lite 在播放前执行全自动声学测距，将上述所有不可观测延迟一次性吸收为精确标定值：
 
@@ -148,8 +150,12 @@ RoomStage Lite 在播放前执行全自动声学测距，将上述所有不可�
 - **统一路径标定与代数消元（Unified-Path Anchoring）**：
   - 校准脉冲不走任何“旁路捷径”，而是**直接注入正式播放的主时间线与手机 `AudioWorklet` 缓冲管线**（固定标定调度延迟 $D_{\text{calib}}$），确保“测到的链路就是播放的链路”；
   - 通过参考麦克风测得脉冲实际到达时刻 $T_{\text{meas}, i}$ 后，自动解算出每台手机的**不可观测硬件与链路不对称锚点**：
-    $$\Delta_{\text{anchor}, i} = T_{\text{meas}, i} - D_{\text{calib}} - T_{\text{mic\_base}}$$
-  - 所有设备共用同一参考麦克风基线 $T_{\text{mic\_base}}$，麦克风自身的录音延迟在多设备求差时被严格消去；且支持**事后单台新增设备补测**而不破坏既有设备的对齐基线；
+
+    $$
+    \Delta_{\text{anchor}, i} = T_{\text{meas}, i} - D_{\text{calib}} - T_{\text{mic-base}}
+    $$
+
+  - 所有设备共用同一参考麦克风基线 $T_{\text{mic-base}}$，麦克风自身的录音延迟在多设备求差时被严格消去；且支持**事后单台新增设备补测**而不破坏既有设备的对齐基线；
   - 参考麦克风同时支持 **Windows 本机麦克风** 与 **HTTPS 手机浏览器参考麦克风**（通过独立 `phone-mic-worklet.js` 上行采集）。
 
 ### 2. 播放中实时网络校验与长时零漂移锁定
@@ -171,7 +177,10 @@ RoomStage Lite 在播放前执行全自动声学测距，将上述所有不可�
    - Windows 本机多路 WASAPI 输出同样采用独立线程小数采样读指针 + ±0.5% PI 微重采样，解决“主板声卡 + 蓝牙音箱”多块异构声卡长期播放逐渐脱节的问题。
 4. **全局共同目标 $T_{\text{common}}$ 调度与路由变更检测**
    - 同步协调器自动汇总矩阵内所有活跃设备（本机扬声器、蓝牙音箱、手机），以最慢设备延迟基准叠加可调抗抖动余量（默认 `60 ms`）作为全屋统一发声时间点：
-     $$T_{\text{common}} = \max_{i}\left(T_{\text{base}, i}\right) + M_{\text{safety}}$$
+
+     $$
+     T_{\text{common}} = \max_{i}\left(T_{\text{base}, i}\right) + M_{\text{safety}}
+     $$
    - 实时监测蓝牙耳机摘戴或手机音频路由突变事件，一旦硬件链路延迟突变立即在监控台给出重校提醒。
 
 ### 3. 零额外带宽的跨端同相分频（LR24）与等能量响度校准
