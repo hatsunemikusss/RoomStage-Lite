@@ -171,8 +171,8 @@
             s.z2 = s.b2 * mono - s.a2 * y;
             mono = y;
           }
-          if (mono > 1.0) mono = 1.0;
-          else if (mono < -1.0) mono = -1.0;
+          if (mono > 4.0) mono = 4.0;
+          else if (mono < -4.0) mono = -4.0;
           outL[i] = mono;
           outR[i] = mono;
         }

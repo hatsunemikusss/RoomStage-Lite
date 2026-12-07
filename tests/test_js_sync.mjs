@@ -207,3 +207,15 @@ print(json.dumps({"enc": base64.b64encode(enc).decode(), "decL": dec[:,0].tolist
   assert.ok(maxErrHp < 1e-6, `LR24 HPF Python/JS mismatch: ${maxErrHp}`);
   console.log(`PASS: Python <-> JS LR24 parity maxErr LPF=${maxErrLp.toExponential(2)} HPF=${maxErrHp.toExponential(2)}`);
 }
+
+// 6. Verify mobile client.js includes iOS 'interrupted' + mediaAudio + visibility/gesture auto-recovery hooks
+{
+  const fs = require('node:fs');
+  const clientSrc = fs.readFileSync(path.resolve(__dirname, '../roomstage/web/client/client.js'), 'utf-8');
+  assert.ok(clientSrc.includes("state === 'interrupted'"), 'client.js must handle iOS AudioContext interrupted state');
+  assert.ok(clientSrc.includes('recoverAudioPlayback'), 'client.js must define recoverAudioPlayback');
+  assert.ok(clientSrc.includes("boundMedia.addEventListener('pause'"), 'client.js must listen for mediaAudio pause');
+  assert.ok(clientSrc.includes("document.addEventListener('pointerdown'"), 'client.js must register gesture recovery');
+  assert.ok(clientSrc.includes('recreateAudioGraph'), 'client.js must handle zombie AudioContext recovery');
+  console.log('PASS: Mobile client.js interruption & background recovery hooks verified');
+}

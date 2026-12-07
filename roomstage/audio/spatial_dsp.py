@@ -200,7 +200,8 @@ class SpatialChannelProcessor:
                 if self._sos is not None and self._zi is not None:
                     mono, self._zi = sosfilt(self._sos, mono, zi=self._zi)
 
-                mono_f32 = np.clip(mono, -1.0, 1.0).astype(np.float32)
+                # Preserve headroom for LR24 phase-dispersion overshoot before output gain & soft limiter
+                mono_f32 = np.clip(mono, -4.0, 4.0).astype(np.float32)
                 out = np.column_stack((mono_f32, mono_f32))
 
             if self._fade_remaining > 0:

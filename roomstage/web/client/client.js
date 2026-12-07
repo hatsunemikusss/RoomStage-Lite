@@ -155,6 +155,15 @@
   let playing = false;
   let connected = false;
   let kicked = false;
+  let audioInterrupted = false;
+  let recoveryInFlight = false;
+  let lastRecoveryAttemptPerf = -1e9;
+  let lastRecreatePerf = -1e9;
+  let lastAudioPacketPerf = 0;
+  let lastWorkletTelemetryPerf = 0;
+  let lastCtxTimeSample = -1;
+  let lastCtxTimeAdvancePerf = 0;
+  let zombieKickCount = 0;
   let reconnectTimer = null;
   let pingTimer = null;
   let telemetryTimer = null;
@@ -312,9 +321,169 @@
     }
   }
 
+  function isAudioCtxInactive(ctx = audioCtx) {
+    return Boolean(ctx && (ctx.state === 'suspended' || ctx.state === 'interrupted'));
+  }
+
+  async function requestWakeLockIfNeeded() {
+    if (!playing || !navigator.wakeLock || document.visibilityState !== 'visible' || wakeLock) return;
+    try {
+      wakeLock = await navigator.wakeLock.request('screen');
+      recordLog('INFO', 'wake-lock', 'acquired');
+      wakeLock.addEventListener('release', () => {
+        wakeLock = null;
+        recordLog('INFO', 'wake-lock', 'released');
+      });
+    } catch (err) {
+      recordLog('WARN', 'wake-lock', `failed="${err && err.message ? err.message : String(err)}"`);
+    }
+  }
+
+  function resetPlayoutAfterResume(reason) {
+    smoothedOffsetMs = null;
+    if (workletNode) workletNode.port.postMessage({ type: 'reset' });
+    if (fallbackPlayer) fallbackPlayer.reset();
+    pushClockToWorklet(true);
+    applyOutputGain();
+    if ('mediaSession' in navigator) {
+      try { navigator.mediaSession.playbackState = 'playing'; } catch {}
+    }
+    sendJson({ type: 'play-state', playing: true, audioState: audioCtx ? audioCtx.state : 'running' });
+    recordLog(
+      'INFO',
+      'audio-recovered',
+      `reason=${reason} state=${audioCtx ? audioCtx.state : 'none'} mediaPaused=${mediaAudio ? mediaAudio.paused : 'na'} ctxTime=${audioCtx ? audioCtx.currentTime.toFixed(2) : '-'}s`
+    );
+    if (connected) {
+      setStatus('正在同步收听', '主机开始播放或声学对齐后将自动同步出声', true);
+    }
+  }
+
+  async function recreateAudioGraph(reason) {
+    const nowPerf = performance.now();
+    if (nowPerf - lastRecreatePerf < 15000) return false;
+    lastRecreatePerf = nowPerf;
+    recordLog('WARN', 'audio-recreate', `reason=${reason}`);
+    const oldCtx = audioCtx;
+    const oldMedia = mediaAudio;
+    audioCtx = null;
+    workletNode = null;
+    fallbackPlayer = null;
+    gainNode = null;
+    mediaDest = null;
+    mediaAudio = null;
+    smoothedOffsetMs = null;
+    try {
+      if (oldMedia) {
+        oldMedia.pause();
+        oldMedia.srcObject = null;
+      }
+    } catch {}
+    try {
+      if (oldCtx && oldCtx.state !== 'closed') {
+        await oldCtx.close().catch(() => {});
+      }
+    } catch {}
+    if (!playing) return false;
+    try {
+      await initAudioGraph();
+      if (isAudioCtxInactive(audioCtx)) await audioCtx.resume().catch(() => {});
+      if (mediaAudio && mediaAudio.paused) await mediaAudio.play().catch(() => {});
+      const ok = Boolean(audioCtx && audioCtx.state === 'running' && (!mediaAudio || !mediaAudio.paused));
+      if (ok) {
+        audioInterrupted = false;
+        zombieKickCount = 0;
+        lastCtxTimeSample = audioCtx.currentTime;
+        lastCtxTimeAdvancePerf = performance.now();
+        resetPlayoutAfterResume(`recreate:${reason}`);
+        requestWakeLockIfNeeded();
+      }
+      return ok;
+    } catch (err) {
+      recordLog('WARN', 'audio-recreate-err', `err="${err && err.message ? err.message : String(err)}"`);
+      return false;
+    }
+  }
+
+  async function recoverAudioPlayback(reason, opts = {}) {
+    const fromGesture = Boolean(opts.fromGesture);
+    const forceKickMedia = Boolean(opts.forceKickMedia);
+    if (!playing || !audioCtx || recoveryInFlight) return false;
+
+    const nowPerf = performance.now();
+    if (!fromGesture && !forceKickMedia && (nowPerf - lastRecoveryAttemptPerf) < 1200) {
+      return false;
+    }
+
+    const ctxInactive = audioCtx.state !== 'running';
+    const mediaPaused = Boolean(mediaAudio && mediaAudio.paused);
+    if (!ctxInactive && !mediaPaused && !audioInterrupted && !forceKickMedia) {
+      return true;
+    }
+
+    recoveryInFlight = true;
+    lastRecoveryAttemptPerf = nowPerf;
+    try {
+      if (audioCtx.state === 'closed') {
+        return await recreateAudioGraph(`closed:${reason}`);
+      }
+      if (nowPerf - lastAutoResumeLogPerf > 2500 || fromGesture || forceKickMedia) {
+        lastAutoResumeLogPerf = nowPerf;
+        recordLog(
+          'WARN',
+          'audio-recover-try',
+          `reason=${reason} state=${audioCtx.state} mediaPaused=${mediaAudio ? mediaAudio.paused : 'na'} interrupted=${audioInterrupted} gesture=${fromGesture} kick=${forceKickMedia}`
+        );
+      }
+
+      if (audioCtx.state !== 'running') {
+        await audioCtx.resume().catch(() => {});
+      } else if (forceKickMedia) {
+        // Brief suspend -> resume cycle helps kick stalled CoreAudio render units on iOS WebKit
+        await audioCtx.suspend().catch(() => {});
+        await audioCtx.resume().catch(() => {});
+      }
+
+      if (mediaAudio) {
+        if (forceKickMedia && mediaDest) {
+          try {
+            mediaAudio.pause();
+            mediaAudio.srcObject = null;
+            mediaAudio.srcObject = mediaDest.stream;
+          } catch {}
+        }
+        if (mediaAudio.paused || forceKickMedia) {
+          await mediaAudio.play().catch(() => {});
+        }
+      }
+
+      const recovered = Boolean(audioCtx && audioCtx.state === 'running' && (!mediaAudio || !mediaAudio.paused));
+      if (recovered) {
+        const shouldReset = audioInterrupted || ctxInactive || mediaPaused || forceKickMedia;
+        audioInterrupted = false;
+        zombieKickCount = 0;
+        lastCtxTimeSample = audioCtx.currentTime;
+        lastCtxTimeAdvancePerf = performance.now();
+        if (shouldReset) {
+          resetPlayoutAfterResume(reason);
+        }
+        requestWakeLockIfNeeded();
+        return true;
+      }
+
+      audioInterrupted = true;
+      if (document.visibilityState === 'visible' && connected) {
+        setStatus('音频已中断 · 轻点屏幕任意处续播', '系统语音或通话中断了播放，正尝试自动恢复，也可轻点页面任意处立即续播', false);
+      }
+      return false;
+    } finally {
+      recoveryInFlight = false;
+    }
+  }
+
   async function initAudioGraph() {
     if (audioCtx) {
-      if (audioCtx.state === 'suspended') await audioCtx.resume();
+      if (isAudioCtxInactive(audioCtx)) await audioCtx.resume();
       return;
     }
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -323,8 +492,24 @@
     } catch {
       audioCtx = new AC();
     }
-    audioCtx.addEventListener('statechange', () => {
-      recordLog('INFO', 'audio-state', `state=${audioCtx ? audioCtx.state : 'closed'} ctxTime=${audioCtx ? audioCtx.currentTime.toFixed(2) : '-'}s playing=${playing}`);
+    const boundCtx = audioCtx;
+    boundCtx.addEventListener('statechange', () => {
+      if (boundCtx !== audioCtx) return;
+      const st = boundCtx.state;
+      recordLog('INFO', 'audio-state', `state=${st} ctxTime=${boundCtx.currentTime.toFixed(2)}s mediaPaused=${mediaAudio ? mediaAudio.paused : 'na'} playing=${playing}`);
+      if (!playing) return;
+      if (st === 'interrupted' || st === 'suspended') {
+        audioInterrupted = true;
+        sendJson({ type: 'play-state', playing: true, audioState: st });
+        if (connected) {
+          setStatus('音频被系统中断', '语音或通话结束后将自动恢复收听（若未恢复轻点页面即可）', false);
+        }
+        setTimeout(() => recoverAudioPlayback(`statechange-${st}`), 900);
+      } else if (st === 'running') {
+        if (audioInterrupted || (mediaAudio && mediaAudio.paused)) {
+          recoverAudioPlayback('statechange-running');
+        }
+      }
     });
     gainNode = audioCtx.createGain();
     applyOutputGain();
@@ -337,6 +522,37 @@
       mediaAudio.setAttribute('playsinline', '');
       mediaAudio.srcObject = mediaDest.stream;
       mediaAudio.volume = 1.0;
+      const boundMedia = mediaAudio;
+      boundMedia.addEventListener('pause', () => {
+        if (boundMedia !== mediaAudio || !playing) return;
+        audioInterrupted = true;
+        recordLog('WARN', 'media-pause', `ctxState=${audioCtx ? audioCtx.state : 'none'} vis=${document.visibilityState}`);
+        if (connected) {
+          setStatus('音频被系统暂停', '语音或通话结束后将自动恢复收听（若未恢复轻点页面即可）', false);
+        }
+        setTimeout(() => recoverAudioPlayback('media-pause-retry'), 800);
+      });
+      boundMedia.addEventListener('playing', () => {
+        if (boundMedia !== mediaAudio || !playing) return;
+        if (audioInterrupted) {
+          audioInterrupted = false;
+          zombieKickCount = 0;
+          lastCtxTimeSample = audioCtx ? audioCtx.currentTime : -1;
+          lastCtxTimeAdvancePerf = performance.now();
+          resetPlayoutAfterResume('media-playing');
+        }
+      });
+      boundMedia.addEventListener('stalled', () => {
+        if (boundMedia !== mediaAudio || !playing) return;
+        recordLog('WARN', 'media-stalled', `ctxState=${audioCtx ? audioCtx.state : 'none'}`);
+        recoverAudioPlayback('media-stalled');
+      });
+      boundMedia.addEventListener('ended', () => {
+        if (boundMedia !== mediaAudio || !playing) return;
+        audioInterrupted = true;
+        recordLog('WARN', 'media-ended', `ctxState=${audioCtx ? audioCtx.state : 'none'}`);
+        recoverAudioPlayback('media-ended', { forceKickMedia: true });
+      });
       await mediaAudio.play().catch(() => {});
     } else {
       gainNode.connect(audioCtx.destination);
@@ -356,6 +572,7 @@
           const d = e.data;
           if (!d) return;
           if (d.type === 'telemetry') {
+            lastWorkletTelemetryPerf = performance.now();
             lastTelemetry = d;
             renderTelemetry();
           } else if (d.type === 'probe-started') {
@@ -399,29 +616,33 @@
       } catch {}
     }
 
-    if (navigator.wakeLock) {
-      try {
-        wakeLock = await navigator.wakeLock.request('screen');
-        recordLog('INFO', 'wake-lock', 'acquired');
-        wakeLock.addEventListener('release', () => recordLog('INFO', 'wake-lock', 'released'));
-      } catch (err) {
-        recordLog('WARN', 'wake-lock', `failed="${err && err.message ? err.message : String(err)}"`);
-      }
-    }
+    await requestWakeLockIfNeeded();
   }
 
   async function startListening() {
     try {
+      audioInterrupted = false;
+      zombieKickCount = 0;
       await initAudioGraph();
-      if (audioCtx.state === 'suspended') await audioCtx.resume();
+      if (isAudioCtxInactive(audioCtx)) await audioCtx.resume();
       if (mediaAudio && mediaAudio.paused) await mediaAudio.play().catch(() => {});
       applyOutputGain();
+      smoothedOffsetMs = null;
+      if (workletNode) workletNode.port.postMessage({ type: 'reset' });
+      if (fallbackPlayer) fallbackPlayer.reset();
       pushClockToWorklet(true);
       playing = true;
+      lastCtxTimeSample = audioCtx ? audioCtx.currentTime : -1;
+      lastCtxTimeAdvancePerf = performance.now();
+      lastWorkletTelemetryPerf = performance.now();
+      if ('mediaSession' in navigator) {
+        try { navigator.mediaSession.playbackState = 'playing'; } catch {}
+      }
+      await requestWakeLockIfNeeded();
       el('listenBtn').textContent = '暂停收听';
       el('listenBtn').classList.add('active');
       sendJson({ type: 'play-state', playing: true, audioState: audioCtx?.state || 'running' });
-      recordLog('INFO', 'play-start', `audioState=${audioCtx?.state || 'unknown'} ctxTime=${audioCtx ? audioCtx.currentTime.toFixed(2) : '-'}s`);
+      recordLog('INFO', 'play-start', `audioState=${audioCtx?.state || 'unknown'} mediaPaused=${mediaAudio ? mediaAudio.paused : 'na'} ctxTime=${audioCtx ? audioCtx.currentTime.toFixed(2) : '-'}s`);
       setStatus('正在同步收听', '主机开始播放或声学对齐后将自动同步出声', true);
     } catch (err) {
       recordLog('WARN', 'play-error', `err="${err && err.message ? err.message : String(err)}"`);
@@ -431,12 +652,17 @@
 
   function stopListening() {
     playing = false;
+    audioInterrupted = false;
+    zombieKickCount = 0;
     el('listenBtn').textContent = '开始收听';
     el('listenBtn').classList.remove('active');
     if (workletNode) workletNode.port.postMessage({ type: 'reset' });
     if (fallbackPlayer) fallbackPlayer.reset();
     if (audioCtx && audioCtx.state === 'running') audioCtx.suspend().catch(() => {});
     if (mediaAudio) mediaAudio.pause();
+    if ('mediaSession' in navigator) {
+      try { navigator.mediaSession.playbackState = 'paused'; } catch {}
+    }
     if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
     sendJson({ type: 'play-state', playing: false, audioState: audioCtx?.state || 'suspended' });
     recordLog('INFO', 'play-stop', `audioState=${audioCtx?.state || 'idle'}`);
@@ -745,13 +971,9 @@
     ws.onmessage = async (event) => {
       if (event.data instanceof ArrayBuffer) {
         if (!playing) return;
-        if (audioCtx && audioCtx.state === 'suspended') {
-          const nowPerf = performance.now();
-          if (nowPerf - lastAutoResumeLogPerf > 3000) {
-            lastAutoResumeLogPerf = nowPerf;
-            recordLog('WARN', 'audio-auto-resume', 'AudioContext was suspended while receiving audio packets');
-          }
-          audioCtx.resume().catch(() => {});
+        lastAudioPacketPerf = performance.now();
+        if (audioCtx && (audioCtx.state !== 'running' || (mediaAudio && mediaAudio.paused) || audioInterrupted)) {
+          recoverAudioPlayback('packet-arrive');
         }
         if (workletNode) {
           workletNode.port.postMessage({ type: 'packet', buffer: event.data }, [event.data]);
@@ -816,7 +1038,39 @@
             });
 
             const nowPerf = performance.now();
-            const summary = `err=${t.liveErrorMs >= 0 ? '+' : ''}${t.liveErrorMs.toFixed(2)}ms rate=${t.ratePpm >= 0 ? '+' : ''}${t.ratePpm.toFixed(0)}ppm buf=${t.bufferHeadroomMs.toFixed(0)}ms rtt=${clock.ready ? clock.minRttMs.toFixed(1) : '-'}ms jit=${clock.jitterMs.toFixed(1)}ms drift=${clock.driftPpm.toFixed(1)}ppm underrun=${t.underrunCount} resync=${t.resyncCount} ctx=${audioCtx ? `${audioCtx.state}@${audioCtx.currentTime.toFixed(1)}s` : 'idle'} vis=${document.visibilityState}`;
+            if (playing && audioCtx) {
+              const ctxT = audioCtx.currentTime;
+              if (ctxT > lastCtxTimeSample + 0.005) {
+                lastCtxTimeSample = ctxT;
+                lastCtxTimeAdvancePerf = nowPerf;
+              }
+              const receivingAudio = lastAudioPacketPerf > 0 && (nowPerf - lastAudioPacketPerf) < 1500;
+              if (audioCtx.state !== 'running' || (mediaAudio && mediaAudio.paused) || audioInterrupted) {
+                recoverAudioPlayback('watchdog-inactive');
+              } else if (receivingAudio && clock.ready && lastCtxTimeAdvancePerf > 0) {
+                const ctxStalledMs = nowPerf - lastCtxTimeAdvancePerf;
+                const workletStalledMs = (workletNode && lastWorkletTelemetryPerf > 0)
+                  ? (nowPerf - lastWorkletTelemetryPerf)
+                  : 0;
+                if (ctxStalledMs > 2500 || (workletNode && workletStalledMs > 3500)) {
+                  zombieKickCount++;
+                  recordLog(
+                    'WARN',
+                    'audio-stall',
+                    `ctxStalled=${ctxStalledMs.toFixed(0)}ms workletStalled=${workletStalledMs.toFixed(0)}ms kicks=${zombieKickCount} mediaPaused=${mediaAudio ? mediaAudio.paused : 'na'}`
+                  );
+                  lastCtxTimeAdvancePerf = nowPerf;
+                  lastWorkletTelemetryPerf = nowPerf;
+                  if (zombieKickCount === 1) {
+                    recoverAudioPlayback('watchdog-stall-kick', { forceKickMedia: true });
+                  } else if (zombieKickCount >= 2) {
+                    recreateAudioGraph('watchdog-stall-recreate');
+                  }
+                }
+              }
+            }
+
+            const summary = `err=${t.liveErrorMs >= 0 ? '+' : ''}${t.liveErrorMs.toFixed(2)}ms rate=${t.ratePpm >= 0 ? '+' : ''}${t.ratePpm.toFixed(0)}ppm buf=${t.bufferHeadroomMs.toFixed(0)}ms rtt=${clock.ready ? clock.minRttMs.toFixed(1) : '-'}ms jit=${clock.jitterMs.toFixed(1)}ms drift=${clock.driftPpm.toFixed(1)}ppm underrun=${t.underrunCount} resync=${t.resyncCount} ctx=${audioCtx ? `${audioCtx.state}@${audioCtx.currentTime.toFixed(1)}s` : 'idle'} media=${mediaAudio ? (mediaAudio.paused ? 'paused' : 'play') : 'direct'} vis=${document.visibilityState}`;
             if (t.resyncCount > lastLoggedResyncs) {
               recordLog('WARN', 'resync', summary);
             } else if (t.underrunCount > lastLoggedUnderruns) {
@@ -855,8 +1109,11 @@
           }
           recordLog('INFO', 'sync-params', `target=${syncParams.commonTargetMs.toFixed(1)}ms anchor=${syncParams.anchorOffsetMs.toFixed(2)}ms trim=${syncParams.manualTrimMs.toFixed(1)}ms calib=${isCalibrating} reset=${Boolean(msg.resetTimeline)}`);
           if (msg.resetTimeline) {
-            if (audioCtx && audioCtx.state === 'suspended') {
+            if (isAudioCtxInactive(audioCtx)) {
               await audioCtx.resume().catch(() => {});
+            }
+            if (playing && mediaAudio && mediaAudio.paused) {
+              await mediaAudio.play().catch(() => {});
             }
             if (workletNode) workletNode.port.postMessage({ type: 'reset' });
             if (fallbackPlayer) fallbackPlayer.reset();
@@ -1025,10 +1282,37 @@
   });
 
   document.addEventListener('visibilitychange', () => {
-    recordLog('INFO', 'visibility', `state=${document.visibilityState} audio=${audioCtx ? audioCtx.state : 'idle'} playing=${playing}`);
+    recordLog('INFO', 'visibility', `state=${document.visibilityState} audio=${audioCtx ? audioCtx.state : 'idle'} mediaPaused=${mediaAudio ? mediaAudio.paused : 'na'} playing=${playing}`);
+    if (document.visibilityState === 'visible' && playing) {
+      requestWakeLockIfNeeded();
+      recoverAudioPlayback('visibility-visible');
+      setTimeout(() => recoverAudioPlayback('visibility-visible-followup'), 500);
+    }
   });
   window.addEventListener('pagehide', () => recordLog('WARN', 'pagehide', `playing=${playing}`));
-  window.addEventListener('pageshow', (e) => recordLog('INFO', 'pageshow', `persisted=${Boolean(e.persisted)}`));
+  window.addEventListener('pageshow', (e) => {
+    recordLog('INFO', 'pageshow', `persisted=${Boolean(e.persisted)} playing=${playing}`);
+    if (playing) {
+      requestWakeLockIfNeeded();
+      recoverAudioPlayback('pageshow');
+    }
+  });
+  window.addEventListener('focus', () => {
+    if (playing) {
+      requestWakeLockIfNeeded();
+      recoverAudioPlayback('window-focus');
+    }
+  });
+  const onGestureRecovery = (e) => {
+    if (!playing || !audioCtx) return;
+    const listenBtn = el('listenBtn');
+    if (listenBtn && e.target && listenBtn.contains(e.target)) return;
+    if (audioInterrupted || audioCtx.state !== 'running' || (mediaAudio && mediaAudio.paused)) {
+      recoverAudioPlayback('user-gesture', { fromGesture: true });
+    }
+  };
+  document.addEventListener('pointerdown', onGestureRecovery, { passive: true });
+  document.addEventListener('touchstart', onGestureRecovery, { passive: true });
   window.addEventListener('online', () => recordLog('INFO', 'network', 'online'));
   window.addEventListener('offline', () => recordLog('WARN', 'network', 'offline'));
 

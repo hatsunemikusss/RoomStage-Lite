@@ -17,6 +17,7 @@ import numpy as np
 
 from roomstage.audio.devices import AudioEndpointInfo
 from roomstage.audio.pa_host import pa_host
+from roomstage.audio.rt_priority import register_mmcss_pro_audio, revert_mmcss_pro_audio
 from roomstage.audio.spatial_dsp import SpatialChannelProcessor
 from roomstage.audio.timeline import MasterTimelineRingBuffer
 from roomstage.config import CHANNELS, SAMPLE_RATE
@@ -27,6 +28,31 @@ except ImportError:  # pragma: no cover
     pyaudio = None
 
 logger = logging.getLogger(__name__)
+
+
+def soft_limit_stereo(audio: np.ndarray, knee: float = 0.88, ceiling: float = 0.96) -> np.ndarray:
+    """Zero-latency C2-smooth soft-knee peak limiter preventing digital/WASAPI bass clipping.
+
+    - Strictly bit-transparent (unity gain, 0% THD) for all samples with |x| <= knee (-1.11 dBFS).
+    - Smoothly compresses peaks above `knee` asymptotically toward `ceiling` (-0.35 dBFS),
+      preventing harsh square-wave clipping and Windows WASAPI CAudioLimiter / Realtek APO distortion.
+    """
+    if audio.size == 0:
+        return audio
+    peak = float(np.max(np.abs(audio)))
+    if not np.isfinite(peak):
+        audio = np.nan_to_num(audio, nan=0.0, posinf=ceiling, neginf=-ceiling)
+        peak = float(np.max(np.abs(audio)))
+    if peak <= knee:
+        return audio
+    headroom = max(1e-4, float(ceiling - knee))
+    mag = np.abs(audio)
+    over = mag > knee
+    out = audio.copy()
+    excess = (mag[over] - knee) / headroom
+    limited = knee + headroom * np.tanh(excess)
+    out[over] = np.copysign(limited, audio[over]).astype(np.float32, copy=False)
+    return out
 
 
 @dataclass
@@ -76,10 +102,16 @@ class LocalOutputWorker:
         # PI drift-tracking state
         self._read_pos: Optional[float] = None
         self._integral_err_ms: float = 0.0
+        self._filtered_err_ms: float = 0.0
+        self._large_err_streak: int = 0
         self._last_error_ms: float = 0.0
         self._last_rate: float = 1.0
         self._last_target_delay_ms: float = 0.0
+        self._last_eff_gain: Optional[float] = None
         self._underruns: int = 0
+        self._hw_underflows: int = 0
+        self._mmcss_handle: Optional[int] = None
+        self._mmcss_tid: int = 0
 
         # Unified-path calibration override: plays through the EXACT SAME timeline path,
         # optionally muting non-target outputs or overriding target_delay_ms = D_calib.
@@ -127,10 +159,18 @@ class LocalOutputWorker:
         self._override_delay_ms = delay_ms
         self._read_pos = None
         self._integral_err_ms = 0.0
+        self._filtered_err_ms = 0.0
+        self._large_err_streak = 0
+        self._last_rate = 1.0
+        self._last_eff_gain = None
 
     def reset_tracking(self) -> None:
         self._read_pos = None
         self._integral_err_ms = 0.0
+        self._filtered_err_ms = 0.0
+        self._large_err_streak = 0
+        self._last_rate = 1.0
+        self._last_eff_gain = None
 
     def get_telemetry(self) -> LocalOutputTelemetry:
         return LocalOutputTelemetry(
@@ -142,7 +182,7 @@ class LocalOutputWorker:
             rate_ppm=round((self._last_rate - 1.0) * 1e6, 1),
             volume=round(self.volume, 2),
             muted=self.muted,
-            underruns=self._underruns,
+            underruns=self._underruns + self._hw_underflows,
             status=self._status,
         )
 
@@ -155,7 +195,14 @@ class LocalOutputWorker:
         self._stop_event.clear()
         self._read_pos = None
         self._integral_err_ms = 0.0
+        self._filtered_err_ms = 0.0
+        self._large_err_streak = 0
+        self._last_rate = 1.0
+        self._last_eff_gain = None
         self._underruns = 0
+        self._hw_underflows = 0
+        self._mmcss_handle = None
+        self._mmcss_tid = 0
         try:
             dev_info = pa_host.run_locked(lambda pa: pa.get_device_info_by_index(self.device.index))
             self._out_sr = int(round(float(dev_info["defaultSampleRate"])))
@@ -200,9 +247,20 @@ class LocalOutputWorker:
         self._status = "已停止"
 
     def _pa_callback(self, in_data, frame_count, time_info, status_flags):
+        tid = threading.get_ident()
+        if tid != self._mmcss_tid:
+            self._mmcss_tid = tid
+            self._mmcss_handle = register_mmcss_pro_audio()
+
         if self._stop_event.is_set():
+            if self._mmcss_handle is not None:
+                revert_mmcss_pro_audio(self._mmcss_handle)
+                self._mmcss_handle = None
             zeros = np.zeros((frame_count, self._out_ch), dtype=np.float32)
             return (zeros.tobytes(), pyaudio.paComplete)
+
+        if pyaudio is not None and (status_flags & getattr(pyaudio, "paOutputUnderflow", 0)):
+            self._hw_underflows += 1
 
         try:
             out_block = self._render_timeline_block(frame_count)
@@ -238,30 +296,49 @@ class LocalOutputWorker:
                 return np.zeros((n_out_frames, CHANNELS), dtype=np.float32)
             self._read_pos = target_pos
             self._integral_err_ms = 0.0
+            self._filtered_err_ms = 0.0
+            self._large_err_streak = 0
+            self._last_rate = 1.0
 
         err_samples = target_pos - self._read_pos
         err_ms = err_samples / (SAMPLE_RATE / 1000.0)
         self._last_error_ms = err_ms
 
         if abs(err_ms) > 40.0:
+            self._large_err_streak += 1
+        else:
+            self._large_err_streak = 0
+
+        if abs(err_ms) > 65.0 or (abs(err_ms) > 40.0 and self._large_err_streak >= 3):
             if wpos >= target_pos + needed:
+                old_audio, _, _ = self.timeline.read_resampled(self._read_pos, n_out_frames, nominal_step)
                 self._read_pos = target_pos
                 self._integral_err_ms = 0.0
+                self._filtered_err_ms = 0.0
+                self._large_err_streak = 0
                 rate = 1.0
-                audio, next_pos, underrun = self.timeline.read_resampled(self._read_pos, n_out_frames, nominal_step)
-                ramp = np.linspace(0.0, 1.0, n_out_frames, dtype=np.float32)[:, None]
-                audio *= ramp
+                new_audio, next_pos, underrun = self.timeline.read_resampled(self._read_pos, n_out_frames, nominal_step)
+                # Clickless raised-cosine crossfade from old cursor to new cursor (never drops to 0.0 mid-wave)
+                p = np.linspace(0.0, np.pi, n_out_frames, dtype=np.float32)
+                fade = (0.5 - 0.5 * np.cos(p))[:, None]
+                audio = old_audio * (1.0 - fade) + new_audio * fade
             else:
                 return np.zeros((n_out_frames, CHANNELS), dtype=np.float32)
         else:
             dt_sec = n_out_frames / float(self._out_sr)
-            if abs(err_ms) <= 0.8:
+            # Smooth instantaneous WASAPI callback burst jitter before feeding the PI loop
+            self._filtered_err_ms = 0.80 * self._filtered_err_ms + 0.20 * err_ms
+            ctrl_err = self._filtered_err_ms
+            if abs(ctrl_err) <= 0.8:
                 self._integral_err_ms *= 0.99
-                rate = 1.0 + float(np.clip(self._integral_err_ms * 1e-5, -0.002, 0.002))
+                target_rate = 1.0 + float(np.clip(self._integral_err_ms * 1e-5, -0.002, 0.002))
             else:
-                self._integral_err_ms = float(np.clip(self._integral_err_ms + err_ms * dt_sec, -40.0, 40.0))
-                corr = err_ms * 0.0003 + self._integral_err_ms * 0.00005
-                rate = float(np.clip(1.0 + corr, 0.995, 1.005))
+                self._integral_err_ms = float(np.clip(self._integral_err_ms + ctrl_err * dt_sec, -40.0, 40.0))
+                corr = ctrl_err * 0.00028 + self._integral_err_ms * 0.00005
+                target_rate = float(np.clip(1.0 + corr, 0.995, 1.005))
+            # Slew-limit rate changes (max ±500 ppm per block) to eliminate low-frequency FM warble
+            max_step = 0.0005
+            rate = float(np.clip(target_rate, self._last_rate - max_step, self._last_rate + max_step))
             audio, next_pos, underrun = self.timeline.read_resampled(self._read_pos, n_out_frames, nominal_step * rate)
 
         self._read_pos = next_pos
@@ -270,20 +347,30 @@ class LocalOutputWorker:
             self._underruns += 1
 
         if self._override_muted:
+            self._last_eff_gain = 0.0
             return np.zeros((n_out_frames, CHANNELS), dtype=np.float32)
         if self._override_delay_ms is not None:
             # Play calibration probe / solo test tone full-range at calibrated gain (bypass spatial DSP)
             return audio
         if self.muted or self.master_muted:
+            self._last_eff_gain = 0.0
             return np.zeros((n_out_frames, CHANNELS), dtype=np.float32)
         audio = self._spatial.process(audio)
         trim_lin = 10.0 ** (self.loudness_db / 20.0)
         eff_gain = self.volume * self.master_volume * trim_lin
-        if eff_gain <= 0.001:
+        if eff_gain <= 0.001 and (self._last_eff_gain is None or self._last_eff_gain <= 0.001):
+            self._last_eff_gain = 0.0
             return np.zeros((n_out_frames, CHANNELS), dtype=np.float32)
-        if abs(eff_gain - 1.0) > 0.005:
-            audio = np.clip(audio * eff_gain, -1.0, 1.0)
-        return audio
+
+        prev_gain = eff_gain if self._last_eff_gain is None else self._last_eff_gain
+        self._last_eff_gain = eff_gain
+        if abs(eff_gain - prev_gain) > 1e-4:
+            ramp = np.linspace(prev_gain, eff_gain, n_out_frames, dtype=np.float32)[:, None]
+            audio = audio * ramp
+        elif abs(eff_gain - 1.0) > 1e-4:
+            audio = audio * np.float32(eff_gain)
+
+        return soft_limit_stereo(audio)
 
 
 class LocalOutputManager:

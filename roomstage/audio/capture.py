@@ -20,6 +20,7 @@ from scipy.signal import resample_poly
 
 from roomstage.audio.devices import AudioEndpointInfo
 from roomstage.audio.pa_host import pa_host
+from roomstage.audio.rt_priority import register_mmcss_pro_audio, revert_mmcss_pro_audio
 from roomstage.audio.timeline import MasterTimelineRingBuffer
 from roomstage.config import CHANNELS, FRAME_MS, FRAME_SAMPLES, SAMPLE_RATE
 
@@ -125,6 +126,7 @@ class AudioCaptureEngine:
 
         dev = self._device
         stream = None
+        mmcss_handle = register_mmcss_pro_audio()
         raw_q: queue.Queue[tuple[bytes, float]] = queue.Queue(maxsize=32)
 
         try:
@@ -230,4 +232,5 @@ class AudioCaptureEngine:
             logger.exception("Capture loop failed")
         finally:
             pa_host.close_stream(stream)
+            revert_mmcss_pro_audio(mmcss_handle)
             self._running = False

@@ -19,6 +19,7 @@ from roomstage.audio.capture import AudioCaptureEngine
 from roomstage.audio.devices import AudioEndpointInfo, enumerate_audio_devices, find_device_by_id_or_name
 from roomstage.audio.local_outputs import LocalOutputManager
 from roomstage.audio.route_guard import DefaultAudioRouteGuard
+from roomstage.audio.rt_priority import disable_realtime_process_mode, enable_realtime_process_mode
 from roomstage.audio.spatial_dsp import (
     PLAYBACK_MODES,
     SPATIAL_PRESETS,
@@ -158,13 +159,9 @@ class RoomStageEngine:
 
     async def startup(self) -> None:
         self._loop = asyncio.get_running_loop()
-        # Request 1ms Windows multimedia timer resolution (as DormCast does) to eliminate 15.6ms jitter
-        try:
-            import ctypes
-            ctypes.windll.winmm.timeBeginPeriod(1)
-            self._high_res_timer_active = True
-        except Exception:
-            pass
+        # Request 1ms timer resolution + disable Windows 11 EcoQoS/timer throttling so background
+        # WASAPI capture/render callbacks are never starved when the window is minimized.
+        self._high_res_timer_active = enable_realtime_process_mode()
         recovered = self.route_guard.recover_from_previous_crash()
         if recovered:
             self._recovered_device_notice = f"已自动恢复上次异常退出前的系统默认输出：{recovered}"
@@ -199,11 +196,7 @@ class RoomStageEngine:
         self.config.calibration_cache.update(self.coordinator.export_calibration_cache())
         self.config.save()
         if self._high_res_timer_active:
-            try:
-                import ctypes
-                ctypes.windll.winmm.timeEndPeriod(1)
-            except Exception:
-                pass
+            disable_realtime_process_mode(self._high_res_timer_active)
             self._high_res_timer_active = False
 
     def refresh_hardware(self) -> Dict[str, Any]:
@@ -303,6 +296,7 @@ class RoomStageEngine:
             return {"ok": False, "message": "未找到可用的音频捕获/回环设备"}
 
         self.timeline.reset()
+        self.local_outputs.reset_all_tracking()
         selected_local = self._resolve_selected_local_devices()
         for dev in selected_local:
             cached = self.config.calibration_cache.get(dev.id)
@@ -817,6 +811,7 @@ class RoomStageEngine:
                 self.capture.set_output_suspended(True)
                 try:
                     self.timeline.reset()
+                    self.local_outputs.reset_all_tracking()
                     sample_idx = 0
                     seq = 1
                     wall_start = time.perf_counter()
@@ -890,6 +885,7 @@ class RoomStageEngine:
                     self._spatial_test_stage = None
                     self._spatial_test_type = None
                     self.timeline.reset()
+                    self.local_outputs.reset_all_tracking()
                     self.capture.set_output_suspended(False)
                     if temp_started and not self._broadcasting:
                         self.local_outputs.stop_all()
